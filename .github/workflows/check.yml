@@ -290,9 +290,12 @@ jobs:
           sudo grep -q ':/app/extensions' /opt/calagopus-panel/compose.yml
           test -z "$(sudo find /opt/calagopus-panel/build/extensions -type f 2>/dev/null)"
           test -z "$(sudo find /opt/calagopus-panel/build/binaries/.state/builds -name build.json 2>/dev/null)"
+          # The supervisor cached its stock binary as the only entry (build 0, stock) and built nothing; later
+          # starts (the container is recreated to publish the port) boot that entry as an exact match.
+          sudo sh -c 'cat /opt/calagopus-panel/build/binaries/*/*/build.json' | tee /tmp/entries.json |
+            jq -se 'length == 1 and all(.stock == true and .build_id == 0 and .state == "succeeded")'
           (cd /opt/calagopus-panel && sudo docker compose logs --no-color web) > /tmp/web.log
-          grep -E 'cache key|starting the panel' /tmp/web.log
-          grep -q 'cache key .*: Stock' /tmp/web.log
+          grep -E 'cache key .*: (Stock|Exact)' /tmp/web.log
 
       - name: The extensions action accepts the heavy install
         run: |
