@@ -13,6 +13,7 @@
   explains how to add them later.
 - `CALA_EXTENSIONS` naming extensions on a server with too little memory for the build (without
   `CALA_LOW_MEMORY_OK=yes`) now still installs the heavy image, so the extensions can be added later.
+- The extension list offers MC Startup Flags and Server Importer.
 
 ## 0.1.1 (2026-11-23)
 
