@@ -49,10 +49,10 @@ green check, then `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z` and
 
 | Option | What it does |
 | --- | --- |
-| **All-in-One** (default) | Panel and Wings in one container (`compose.aio.yml`). The recommended setup for one server. |
-| **Panel only** | The standalone panel (`compose.yml`), for setups with Wings on other hosts. |
+| **All-in-One** (default) | Panel and Wings in one container (`compose.aio.yml`, or `compose.heavy.aio.yml` with the heavy image). The recommended setup for one server. |
+| **Panel only** | The standalone panel (`compose.yml`, or `compose.heavy.yml` with the heavy image), for setups with Wings on other hosts. |
 | **Wings node** | Wings in Docker (`compose.local.yml`), paired with an existing panel. |
-| **Extensions** | Adds Caloptreyx themes/extensions to a panel installed with the heavy image. |
+| **Extensions** | Adds Caloptreyx themes/extensions to a panel installed with the heavy image (with or without extensions). |
 | **Update** | Dumps the database, pulls new images and recreates the containers. `compose.yml` (with its key) and all data stay. |
 | **Uninstall** | Stops and removes the containers. Deleting the data needs a second confirmation: typing `DELETE`. |
 
@@ -61,7 +61,8 @@ green check, then `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z` and
 1. Checks the OS, CPU architecture, RAM, disk and virtualization, and installs `curl`, `openssl`,
    `ca-certificates`, `dig`, `jq`, `unzip` and `ss` if they are missing.
 2. Asks for the install directory (default `/opt/calagopus-panel`), time zone, an optional domain, the
-   administrator account, the firewall and extensions, then shows a summary.
+   administrator account, the firewall, the panel image (standard or heavy) and extensions, then shows a
+   summary.
 3. Installs Docker with [get.docker.com](https://get.docker.com) if it is missing.
 4. Downloads the official compose file, generates the encryption key with `openssl rand -hex 16`, binds the
    panel to `127.0.0.1:8000`, sets the time zone, and makes `compose.yml` and `wings-config.yml` mode 600.
@@ -95,10 +96,22 @@ removes the used code from `compose.yml` afterwards.
 
 ## Caloptreyx themes and extensions
 
-At the end of the questions for a panel, the installer offers the free themes and extensions published by
-[Caloptreyx](https://github.com/Caloptreyx) (Mint Theme, Zoron Theme, Extension Updater, World Map, ...;
-[`extensions.tsv`](extensions.tsv) is the list). Choosing any switches the install to the panel's **heavy**
-image, which compiles extensions into the panel inside its container:
+For a panel (All-in-One or Panel only), the installer asks which panel image to use:
+
+- **Standard** (default): the regular image. Choose it unless you want extensions.
+- **Heavy**: the panel with its source and build tools, so
+  [extensions](https://calagopus.com/docs/panel/extensions) can be compiled into it, now or later (the
+  **Extensions** menu option, or **Admin → Extensions**). It needs more disk (15 GB free, 30 GB recommended),
+  and building extensions needs about 4 GB of RAM (swap counts). Without extensions it starts the panel's
+  stock binary and builds nothing, so the first start takes as long as the standard image's (after a
+  bigger download). Non-interactive: `CALA_HEAVY=yes` (or `--heavy yes`).
+
+Then it offers the free themes and extensions published by [Caloptreyx](https://github.com/Caloptreyx)
+(Mint Theme, Zoron Theme, Extension Updater, World Map, ...; [`extensions.tsv`](extensions.tsv) is the list).
+They need the heavy image: picking any after choosing standard switches the install to heavy and says so.
+Non-interactively, `CALA_EXTENSIONS` naming extensions implies the heavy image, and together with
+`CALA_HEAVY=no` it stops with an error. The heavy image compiles the extensions into the panel inside its
+container:
 
 - The build takes several minutes and needs about **4 GB of RAM** (swap counts). With less, the installer
   refuses unless you confirm (or set `CALA_LOW_MEMORY_OK=yes`), and tells you how to add swap.
@@ -121,7 +134,7 @@ The list is kept current by CI: a weekly check fails when a Caloptreyx extension
 | Rocky Linux, AlmaLinux | 9, 10 | x86_64, ARM64 |
 
 Other systems are refused with a message; `CALA_SKIP_OS_CHECK=yes` tries anyway. The installer warns on
-OpenVZ and LXC (Docker in LXC needs nesting). Minimum: 1 GB RAM and 5 GB free disk (15 GB with extensions);
+OpenVZ and LXC (Docker in LXC needs nesting). Minimum: 1 GB RAM and 5 GB free disk (15 GB with the heavy image);
 the docs' example VPS has 2 vCPUs, 4 GB RAM and 40 GB disk.
 
 ## Firewall
@@ -153,6 +166,7 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
 | `CALA_ADMIN_EMAIL`, `CALA_ADMIN_USERNAME`, `CALA_ADMIN_PASSWORD` | The first administrator |
 | `CALA_FIREWALL` | `yes` / `no` (default no) |
 | `CALA_SSH_PORT`, `CALA_GAME_PORTS` | Ports for the firewall, e.g. `22`, `25565,25570-25580` |
+| `CALA_HEAVY` | `yes` = the heavy panel image (for extensions, now or later); `no` (default) = standard. `no` with `CALA_EXTENSIONS` naming extensions is an error |
 | `CALA_EXTENSIONS` | Comma list of keys from `extensions.tsv`, `all` or `none` |
 | `CALA_THEME` | The theme to keep when `CALA_EXTENSIONS` names two |
 | `CALA_LOW_MEMORY_OK` | `yes` = build extensions with less than 4 GB |
@@ -201,7 +215,7 @@ shfmt -d .
 
 Never run the installer itself on a machine you care about. CI (`.github/workflows/check.yml`) runs the dry run
 in Debian 12/13, Ubuntu 22.04/24.04/26.04, Rocky Linux 9 and AlmaLinux 9/10 containers, and real All-in-One,
-Wings and extension installs (with update and uninstall) on a fresh runner.
+Wings, extension and heavy-image-without-extensions installs (with update and uninstall) on a fresh runner.
 
 To try it on a real, disposable machine for free: a local VM with [Multipass](https://multipass.run)
 (`multipass launch 24.04 --cpus 2 --memory 4G --disk 30G`) or the cloud images of Debian/Rocky in QEMU or

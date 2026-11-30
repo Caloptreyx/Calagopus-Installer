@@ -1,5 +1,6 @@
 # Lint and unit tests, OS detection in each supported distribution (dry run), and real installs on the runner:
-# All-in-One (install, update, uninstall), a Wings node, and an All-in-One with one Caloptreyx extension.
+# All-in-One (install, update, uninstall), a Wings node, an All-in-One with one Caloptreyx extension, and an
+# All-in-One on the heavy image without extensions.
 name: Check
 
 on:
@@ -64,12 +65,15 @@ jobs:
         run: bash tests/catalog.sh
 
       # The prompts, answered through a terminal (script(1) gives the installer a /dev/tty), up to the summary.
+      # The standard image (default) is chosen, then picking extensions switches to the heavy image.
       - name: Interactive dry run
         run: |
-          printf '%s\n' 1 "" "" "" "" ci@example.com ci_admin ci-password-123 ci-password-123 n y "1 2 3" 2 y > /tmp/answers
+          printf '%s\n' 1 "" "" "" "" ci@example.com ci_admin ci-password-123 ci-password-123 n "" y "1 2 3" 2 y > /tmp/answers
           (cat /tmp/answers; sleep 20) | sudo script -qefc "bash install.sh --dry-run" /tmp/typescript > /dev/null
           sudo cat /tmp/typescript
           grep -q 'Selected: zoron updater' /tmp/typescript
+          grep -q 'switches from the standard to the heavy image' /tmp/typescript
+          grep -q 'All-in-One (panel + Wings), heavy image (extensions)' /tmp/typescript
           grep -q 'Dry run: stopping before Docker' /tmp/typescript
           # (type-ahead input is echoed into the typescript, so only the log is checked for the password)
           if sudo grep -q ci-password-123 /var/log/calagopus-installer.log; then echo "password in the log"; exit 1; fi
@@ -104,7 +108,7 @@ jobs:
               bash /src/install.sh aio --non-interactive --dry-run
               for c in curl openssl dig jq unzip tar ss; do command -v "$c" >/dev/null || { echo "missing $c"; exit 1; }; done
               bash /src/install.sh wings --non-interactive --dry-run
-              bash /src/install.sh panel --non-interactive --dry-run --domain example.com --ignore-dns yes
+              bash /src/install.sh panel --non-interactive --dry-run --domain example.com --ignore-dns yes --heavy yes
               tail -n 5 /var/log/calagopus-installer.log
             '
 
@@ -244,6 +248,66 @@ jobs:
 
       - name: Adding the same extension again is a no-op
         run: sudo -E bash install.sh extensions --non-interactive | tee /tmp/ext.out && grep -q 'Nothing to do' /tmp/ext.out
+
+      - name: Uninstall with data
+        run: |
+          sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
+          sudo test ! -e /opt/calagopus-panel
+
+      - name: Installer log
+        if: always()
+        run: sudo tail -n 150 /var/log/calagopus-installer.log || true
+
+  heavy:
+    name: All-in-One on the heavy image without extensions
+    needs: lint
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    env:
+      CALA_ADMIN_EMAIL: ci@example.com
+      CALA_ADMIN_USERNAME: ci_admin
+      CALA_ADMIN_PASSWORD: ci-password-123
+      CALA_FIREWALL: "no"
+      CALA_TIMEZONE: UTC
+      CALA_HEAVY: "yes"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install (non-interactive, CALA_HEAVY=yes, CALA_EXTENSIONS unset)
+        run: |
+          start="$(date +%s)"
+          sudo -E bash install.sh aio --non-interactive | tee /tmp/install.out
+          echo "install took $(($(date +%s) - start))s"
+          sudo grep -E 'Pulling the images|Starting the containers|answers on 127.0.0.1:8000' /var/log/calagopus-installer.log
+          grep -q 'All-in-One (panel + Wings), heavy image (extensions)' /tmp/install.out
+          grep -q 'Extensions:    none yet' /tmp/install.out
+          grep -q '(choose Extensions)' /tmp/install.out
+
+      - name: Verify the install (heavy image, stock binary, no build)
+        run: |
+          sudo -E bash tests/ci/verify-panel.sh
+          sudo grep -q 'image: calagopus/panel:heavy-aio' /opt/calagopus-panel/compose.yml
+          sudo grep -q ':/app/extensions' /opt/calagopus-panel/compose.yml
+          test -z "$(sudo find /opt/calagopus-panel/build/extensions -type f 2>/dev/null)"
+          test -z "$(sudo find /opt/calagopus-panel/build/binaries/.state/builds -name build.json 2>/dev/null)"
+          (cd /opt/calagopus-panel && sudo docker compose logs --no-color web) > /tmp/web.log
+          grep -E 'cache key|starting the panel' /tmp/web.log
+          grep -q 'cache key .*: Stock' /tmp/web.log
+
+      - name: The extensions action accepts the heavy install
+        run: |
+          if sudo -E bash install.sh extensions --non-interactive > /tmp/ext.out 2>&1; then
+            cat /tmp/ext.out; echo "the extensions action ran without extensions"; exit 1
+          fi
+          cat /tmp/ext.out
+          grep -q 'no extensions selected' /tmp/ext.out
+          if grep -q 'not the heavy image' /tmp/ext.out; then exit 1; fi
+
+      - name: Update
+        run: |
+          sudo -E bash install.sh update --non-interactive
+          sudo grep -q 'image: calagopus/panel:heavy-aio' /opt/calagopus-panel/compose.yml
+          curl -fsS http://127.0.0.1:8000/api/settings | jq -e '.app.registration_enabled == false'
 
       - name: Uninstall with data
         run: |

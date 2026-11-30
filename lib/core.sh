@@ -11,7 +11,7 @@ CALA_SETTINGS=(
   DOMAIN IGNORE_DNS
   CREATE_ADMIN ADMIN_EMAIL ADMIN_USERNAME ADMIN_PASSWORD
   FIREWALL SSH_PORT GAME_PORTS
-  EXTENSIONS THEME LOW_MEMORY_OK EXTENSION_TIMEOUT
+  HEAVY EXTENSIONS THEME LOW_MEMORY_OK EXTENSION_TIMEOUT
   WINGS_PANEL_URL WINGS_ENROLL_CODE
   UPDATE_BACKUP
   UNINSTALL_CONFIRM REMOVE_DATA REMOVE_DATA_CONFIRM
@@ -225,6 +225,7 @@ Settings (environment variable, or the option without the CALA_ prefix):
   CALA_FIREWALL           yes | no: configure ufw (Debian/Ubuntu) or firewalld (RHEL family)
   CALA_SSH_PORT           SSH port to keep open (default: detected)
   CALA_GAME_PORTS         game ports to open, e.g. 25565,25570-25580 (empty = none)
+  CALA_HEAVY              yes = the panel's heavy image, which extensions need (now or later); no (default)
   CALA_EXTENSIONS         Caloptreyx extensions to install: comma list of keys, "all" or "none"
   CALA_THEME              theme to keep when CALA_EXTENSIONS names more than one
   CALA_LOW_MEMORY_OK      yes = build extensions with less than 4 GB RAM + swap

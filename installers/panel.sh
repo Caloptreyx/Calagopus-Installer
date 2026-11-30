@@ -69,7 +69,44 @@ cala_panel_questions() {
   fi
 
   cala_firewall_questions "$mode"
+  cala_heavy_questions
   cala_extension_questions
+  cala_heavy_for_picks
+}
+
+# Standard or heavy panel image: sets CALA_HEAVY=yes|no. Extensions named in CALA_EXTENSIONS need the heavy
+# image, so they imply it, and contradict an explicit CALA_HEAVY=no.
+cala_heavy_questions() {
+  local named=""
+  cala_step "Panel image"
+  if cala_is_set CALA_EXTENSIONS; then
+    named="$(cala_env_extension_keys)" || exit 1
+  fi
+  if [[ -n "$named" ]]; then
+    if cala_is_set CALA_HEAVY; then
+      cala_ask_yes_no CALA_HEAVY "Use the heavy image?" n
+      [[ "$CALA_HEAVY" == yes ]] ||
+        cala_die "CALA_HEAVY=no conflicts with CALA_EXTENSIONS=$CALA_EXTENSIONS: extensions need the heavy image. Set CALA_HEAVY=yes, or CALA_EXTENSIONS=none."
+    fi
+    CALA_HEAVY=yes
+    cala_info "Heavy image: the extensions in CALA_EXTENSIONS need it."
+    return 0
+  fi
+  cala_info "Standard (default): the regular panel image. Choose it unless you want extensions."
+  cala_info "Heavy: the panel together with its source and build tools, so extensions can be compiled into it,"
+  cala_info "now or later (the installer's Extensions action, or Admin -> Extensions). Building extensions needs"
+  cala_info "about 4 GB of RAM (swap counts), and the heavy image needs more disk: 15 GB free, 30 GB recommended."
+  cala_info "Details: https://calagopus.com/docs/panel/extensions"
+  cala_ask_yes_no CALA_HEAVY "Use the heavy image?" n
+}
+
+# Picking extensions after choosing the standard image (only possible interactively) switches to heavy.
+cala_heavy_for_picks() {
+  if ((${#CALA_EXTENSION_PICKS[@]} > 0)) && [[ "$CALA_HEAVY" != yes ]]; then
+    cala_warn "Extensions need the heavy image, so this install switches from the standard to the heavy image."
+    CALA_HEAVY=yes
+  fi
+  return 0
 }
 
 cala_firewall_questions() {
@@ -110,7 +147,7 @@ cala_firewall_tcp_ports() {
 cala_panel_summary() {
   local mode="$1" heavy="$2"
   cala_step "Summary"
-  cala_info "Install:       $([[ "$mode" == aio ]] && echo "All-in-One (panel + Wings)" || echo "Panel only")$([[ "$heavy" == yes ]] && echo ", heavy image (extensions)")"
+  cala_info "Install:       $([[ "$mode" == aio ]] && echo "All-in-One (panel + Wings)" || echo "Panel only"), $([[ "$heavy" == yes ]] && echo "heavy image (extensions)" || echo "standard image")"
   cala_info "Directory:     $CALA_PANEL_DIR"
   cala_info "Address:       $CALA_APP_URL"
   cala_info "Time zone:     $CALA_TIMEZONE"
@@ -120,7 +157,11 @@ cala_panel_summary() {
   else
     cala_info "Firewall:      unchanged"
   fi
-  cala_info "Extensions:    ${CALA_EXTENSION_PICKS[*]:-none}"
+  if ((${#CALA_EXTENSION_PICKS[@]} == 0)) && [[ "$heavy" == yes ]]; then
+    cala_info "Extensions:    none yet (add them later with the Extensions action)"
+  else
+    cala_info "Extensions:    ${CALA_EXTENSION_PICKS[*]:-none}"
+  fi
 }
 
 cala_confirm_start() {
@@ -218,11 +259,11 @@ cala_create_admin() {
 # --- install -------------------------------------------------------------------------------------
 
 cala_install_panel() {
-  local mode="$1" heavy=no compose_name compose
+  local mode="$1" heavy compose_name compose
   CALA_EXTENSION_PICKS=()
 
   cala_panel_questions "$mode"
-  ((${#CALA_EXTENSION_PICKS[@]} > 0)) && heavy=yes
+  heavy="$CALA_HEAVY"
   cala_panel_summary "$mode" "$heavy"
   cala_check_requirements "$CALA_PANEL_DIR" "$heavy"
   cala_check_ports_free 8000
@@ -243,7 +284,7 @@ cala_install_panel() {
   cala_step "Docker"
   cala_install_docker
 
-  if [[ "$heavy" == yes ]]; then
+  if ((${#CALA_EXTENSION_PICKS[@]} > 0)); then
     cala_step "Downloading the extensions"
     cala_extensions_download
   fi
@@ -267,7 +308,7 @@ cala_install_panel() {
     "INSTALLER_VERSION=$CALA_INSTALLER_VERSION" "INSTALLED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
   cala_step "Starting Calagopus"
-  cala_run "Pulling the images (a few minutes on a fresh server)" cala_compose "$CALA_PANEL_DIR" pull
+  cala_run "Pulling the images (a few minutes on a fresh server$([[ "$heavy" == yes ]] && echo ", longer for the heavy image"))" cala_compose "$CALA_PANEL_DIR" pull
   cala_run "Starting the containers" cala_compose "$CALA_PANEL_DIR" up -d
   cala_info "Waiting for the panel on 127.0.0.1:8000 (the first start runs the database migrations)"
   if ! cala_wait_http "$CALA_PANEL_LOCAL" "${CALA_PANEL_TIMEOUT:-900}"; then
@@ -288,7 +329,8 @@ cala_install_panel() {
     cala_configure_firewall "$(cala_firewall_tcp_ports "$mode" "$CALA_DOMAIN" "$CALA_SSH_PORT")" "${CALA_GAME_PORTS:-}"
   fi
 
-  if [[ "$heavy" == yes ]]; then
+  # Without extensions the heavy image starts its stock panel binary and builds nothing.
+  if ((${#CALA_EXTENSION_PICKS[@]} > 0)); then
     # Only now: recreating the container (as exposing the panel does) would interrupt a running build.
     cala_step "Installing the extensions"
     cala_extensions_stage "$CALA_PANEL_DIR" || true
@@ -296,7 +338,7 @@ cala_install_panel() {
     cala_extensions_wait_build "$CALA_PANEL_DIR"
   fi
 
-  cala_panel_final_summary "$mode"
+  cala_panel_final_summary "$mode" "$heavy"
 }
 
 cala_panel_expose() {
@@ -329,7 +371,16 @@ cala_panel_expose() {
 }
 
 cala_panel_final_summary() {
-  local mode="$1"
+  local mode="$1" heavy="$2" extensions=""
+  if [[ "$heavy" == yes ]]; then
+    if ((${#CALA_EXTENSION_PICKS[@]} == 0)); then
+      extensions=$'\n'"  Extensions:   none yet; the heavy image is ready for them. Add Caloptreyx ones with"
+      extensions+=$'\n'"                $CALA_ONE_LINER   (choose Extensions), others as in"
+      extensions+=$'\n'"                https://calagopus.com/docs/panel/extensions/installing-extensions"
+    else
+      extensions=$'\n'"  Extensions:   add more with $CALA_ONE_LINER   (choose Extensions)"
+    fi
+  fi
   cala_step "Done"
   if [[ "$CALA_CREATE_ADMIN" == no ]]; then
     cat <<EOF
@@ -356,7 +407,7 @@ EOF
 
   Files:        $CALA_PANEL_DIR (compose.yml, data/, postgres/)$([[ "$mode" == aio ]] && printf '\n                /etc/calagopus-wings and /var/lib/calagopus-wings (Wings config and game data)')
   Logs:         cd $CALA_PANEL_DIR && sudo docker compose logs --tail 80 web
-  Update:       $CALA_ONE_LINER   (choose Update)
+  Update:       $CALA_ONE_LINER   (choose Update)$extensions
 
   ${C_BOLD}Back up $CALA_PANEL_DIR/compose.yml now.${C_RESET} It holds the encryption key; without it the stored secrets
   can't be decrypted. Keep a copy off this server, together with a database dump:

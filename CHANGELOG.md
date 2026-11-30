@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.2 (unreleased)
+
+- Panel-only and All-in-One installs ask for the panel image: **standard** (default) or **heavy**, the image
+  that extensions need. The heavy image can now be installed without picking any extension, ready for
+  extensions later (the installer's Extensions action, or Admin -> Extensions). Non-interactive:
+  `CALA_HEAVY=yes|no` or `--heavy yes|no`.
+- Picking an extension still means the heavy image: interactively, choosing standard and then picking
+  extensions switches to heavy and says so; non-interactively, `CALA_HEAVY=no` together with
+  `CALA_EXTENSIONS` naming extensions stops with an error before anything is installed.
+- The summary names the image (standard or heavy), and the end summary of a heavy install without extensions
+  explains how to add them later.
+- `CALA_EXTENSIONS` naming extensions on a server with too little memory for the build (without
+  `CALA_LOW_MEMORY_OK=yes`) now still installs the heavy image, so the extensions can be added later.
+
 ## 0.1.1 (2026-11-23)
 
 - The one-liner exited with status 1 (and printed `tmp: unbound variable`) after the installer finished,

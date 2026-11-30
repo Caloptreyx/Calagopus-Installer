@@ -78,6 +78,13 @@ cala_extension_memory_report() {
   return 1
 }
 
+# Prints the keys CALA_EXTENSIONS names (nothing for "none" or empty); dies on an unknown key. Call it as
+# keys="$(cala_env_extension_keys)" || exit 1
+cala_env_extension_keys() {
+  cala_resolve_extension_keys "$CALA_EXTENSIONS" ||
+    cala_die "CALA_EXTENSIONS: unknown extension (known: $(cala_manifest_entries | cut -f1 | tr '\n' ' '))"
+}
+
 # cala_extension_questions [ask_first=yes]: fills CALA_EXTENSION_PICKS.
 cala_extension_questions() {
   local ask_first="${1:-yes}"
@@ -86,6 +93,9 @@ cala_extension_questions() {
     ((CALA_INTERACTIVE == 1)) || return 0
     if [[ "$ask_first" == yes ]]; then
       cala_info "Free themes and extensions from Caloptreyx (unofficial, https://github.com/Caloptreyx)."
+      if [[ "${CALA_HEAVY:-}" == no ]]; then
+        cala_info "They need the heavy image: picking any switches this install from the standard to the heavy image."
+      fi
       local CALA_WANT_EXTENSIONS
       cala_ask_yes_no CALA_WANT_EXTENSIONS "Install any of them?" n
       [[ "$CALA_WANT_EXTENSIONS" == yes ]] || return 0
@@ -93,8 +103,7 @@ cala_extension_questions() {
   fi
   local picks=() resolved
   if cala_is_set CALA_EXTENSIONS; then
-    resolved="$(cala_resolve_extension_keys "$CALA_EXTENSIONS")" ||
-      cala_die "CALA_EXTENSIONS: unknown extension (known: $(cala_manifest_entries | cut -f1 | tr '\n' ' '))"
+    resolved="$(cala_env_extension_keys)" || exit 1
     [[ -n "$resolved" ]] || return 0
     mapfile -t picks <<<"$resolved"
   fi
