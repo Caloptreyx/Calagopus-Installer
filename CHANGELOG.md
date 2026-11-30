@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-11-30)
 
 - Panel-only and All-in-One installs ask for the panel image: **standard** (default) or **heavy**, the image
   that extensions need. The heavy image can now be installed without picking any extension, ready for
