@@ -10,6 +10,7 @@ calmcp	extension	Cal-MCP	dev_caloptreyx_calmcp	Cal MCP	MCP server so AI assistan
 configeditor	extension	Config-Editor	dev_caloptreyx_configeditor	Config Editor	Edit a server's configuration files as forms
 eggchanger	extension	Egg-Changer	dev_caloptreyx_eggchanger	Egg Changer	Let users switch their server's egg
 gdrive	extension	google-drive	dev_caloptreyx_gdrive	Google Drive Backups	Back up servers to Google Drive
+hytaleauth	extension	Hytale-Auth	dev_caloptreyx_hytaleauth	Hytale Auth	Hytale server login from the panel, console helper and 0-click account linking
 mcplugins	extension	MC-Plugins-Installer	dev_caloptreyx_mcplugins	MC Plugins Installer	Install and manage Minecraft plugins from Modrinth
 modinstaller	extension	MC-Mod-Installer	dev_caloptreyx_modinstaller	MC Mod Installer	Install and manage Minecraft mods from Modrinth and CurseForge
 modpacks	extension	MC-Modpack-Installer	dev_caloptreyx_modpacks	Modpack Installer	Install Minecraft modpacks from Modrinth and CurseForge in one click
