@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Calagopus-Installer: one-command Docker installer for the Calagopus panel and Wings.
+# Calagopus-Installer: one-command Docker and package manager installer for the Calagopus panel and Wings.
 # Unofficial, not affiliated with the Calagopus project.
 #
 #   bash <(curl -sSL https://install.caloptreyx.com)
@@ -55,6 +55,8 @@ main() {
     source "$CALA_ROOT/lib/system.sh"
     # shellcheck source=lib/compose.sh
     source "$CALA_ROOT/lib/compose.sh"
+    # shellcheck source=lib/pkg.sh
+    source "$CALA_ROOT/lib/pkg.sh"
     # shellcheck source=installers/panel.sh
     source "$CALA_ROOT/installers/panel.sh"
     # shellcheck source=installers/wings.sh

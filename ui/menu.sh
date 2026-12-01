@@ -5,18 +5,18 @@ cala_banner() {
   cat <<EOF
 
 ${C_BOLD}Calagopus-Installer ${CALA_INSTALLER_VERSION}${C_RESET}
-Docker installer for the Calagopus panel and Wings. Unofficial: not affiliated with the Calagopus project.
+Docker and package manager installer for the Calagopus panel and Wings. Unofficial: not affiliated with the Calagopus project.
 Docs: https://calagopus.com/docs   Source: https://github.com/Caloptreyx/Calagopus-Installer
 EOF
 }
 
 cala_menu() {
   cala_choose CALA_ACTION "What do you want to do?" aio \
-    "aio|All-in-One: panel and Wings in one container (recommended for one server)" \
+    "aio|All-in-One: panel and Wings on one server (recommended for one server)" \
     "panel|Panel only (for multi-node setups; add Wings nodes separately)" \
     "wings|Wings node, paired with an existing panel" \
-    "extensions|Add Caloptreyx themes/extensions to an installed panel" \
-    "update|Update an install (new images, keeps data and keys)" \
+    "extensions|Add Caloptreyx themes/extensions to an installed Docker panel" \
+    "update|Update an install (keeps data and keys)" \
     "uninstall|Uninstall" \
     "quit|Quit"
 }

@@ -330,7 +330,10 @@ cala_extensions_action() {
       break
     fi
   done < <(cala_find_installs)
-  [[ -n "$dir" ]] || cala_die "no Calagopus panel found (looked in /opt/calagopus-panel and the installer's registry; set CALA_PANEL_DIR)"
+  [[ -n "$dir" ]] || cala_die "no Calagopus panel found (looked in /opt/calagopus-panel, /etc/calagopus and the installer's registry; set CALA_PANEL_DIR)"
+  if [[ "$(cala_install_method "$dir")" == package ]]; then
+    cala_die "the panel in $dir was installed via the system package manager, which does not support extensions. Install with Docker and the heavy image instead: https://calagopus.com/docs/panel/installation/docker"
+  fi
   CALA_PANEL_DIR="$dir"
   cala_step "Extensions for the panel in $dir"
   if ! cala_compose_is_heavy "$dir/compose.yml"; then

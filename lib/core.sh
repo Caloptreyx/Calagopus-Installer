@@ -6,7 +6,7 @@ CALA_ONE_LINER="bash <(curl -sSL https://install.caloptreyx.com)"
 
 # Every setting the installer reads. `--some-name value` on the command line sets CALA_SOME_NAME.
 CALA_SETTINGS=(
-  ACTION NONINTERACTIVE DRY_RUN LOG_FILE
+  ACTION METHOD NONINTERACTIVE DRY_RUN LOG_FILE
   PANEL_DIR WINGS_DIR TIMEZONE PUBLIC_IP
   DOMAIN IGNORE_DNS
   CREATE_ADMIN ADMIN_EMAIL ADMIN_USERNAME ADMIN_PASSWORD
@@ -198,7 +198,7 @@ cala_parse_args() {
 
 cala_usage() {
   cat <<EOF
-Calagopus-Installer ${CALA_INSTALLER_VERSION}: Docker installer for the Calagopus panel and Wings (unofficial).
+Calagopus-Installer ${CALA_INSTALLER_VERSION}: Docker and package manager installer for the Calagopus panel and Wings (unofficial).
 
 Usage: $CALA_ONE_LINER
        install.sh [action] [options]
@@ -207,16 +207,17 @@ Actions: aio (default), panel, wings, update, uninstall, extensions
 
 Options:
   -y, --non-interactive   never prompt; take every answer from options or CALA_* variables
-      --dry-run           detect the system and install prerequisites, then stop before Docker
+      --dry-run           detect the system and install prerequisites, then stop before installing
   -V, --version           print the installer version
   -h, --help              this text
   --<name> <value>        any setting below, e.g. --domain panel.example.com (same as CALA_DOMAIN=...)
 
 Settings (environment variable, or the option without the CALA_ prefix):
   CALA_ACTION             aio | panel | wings | update | uninstall | extensions
-  CALA_PANEL_DIR          panel directory (default /opt/calagopus-panel)
-  CALA_WINGS_DIR          Wings directory for a node (default /opt/calagopus-wings)
-  CALA_TIMEZONE           container time zone (default: the host's)
+  CALA_METHOD             docker (default) | package: install with Docker or the OS package manager (APT/RPM)
+  CALA_PANEL_DIR          Docker panel directory (default /opt/calagopus-panel)
+  CALA_WINGS_DIR          Docker Wings directory for a node (default /opt/calagopus-wings)
+  CALA_TIMEZONE           container time zone for Docker (default: the host's)
   CALA_DOMAIN             domain for HTTPS with Caddy; empty = no domain, panel on port 8000
   CALA_PUBLIC_IP          public IPv4 of this server (default: detected)
   CALA_IGNORE_DNS         yes = continue when the domain's DNS does not point here
@@ -225,8 +226,8 @@ Settings (environment variable, or the option without the CALA_ prefix):
   CALA_FIREWALL           yes | no: configure ufw (Debian/Ubuntu) or firewalld (RHEL family)
   CALA_SSH_PORT           SSH port to keep open (default: detected)
   CALA_GAME_PORTS         game ports to open, e.g. 25565,25570-25580 (empty = none)
-  CALA_HEAVY              yes = the panel's heavy image, which extensions need (now or later); no (default)
-  CALA_EXTENSIONS         Caloptreyx extensions to install: comma list of keys, "all" or "none"
+  CALA_HEAVY              yes = the panel's heavy Docker image, which extensions need (now or later); no (default)
+  CALA_EXTENSIONS         Caloptreyx extensions to install (Docker only): comma list of keys, "all" or "none"
   CALA_THEME              theme to keep when CALA_EXTENSIONS names more than one
   CALA_LOW_MEMORY_OK      yes = build extensions with less than 4 GB RAM + swap
   CALA_EXTENSION_TIMEOUT  seconds to wait for the extension build (default 3600)

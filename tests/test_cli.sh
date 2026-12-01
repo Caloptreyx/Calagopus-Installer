@@ -12,11 +12,11 @@ test_option_names() {
 test_parse_args() {
   local out
   out="$(
-    unset CALA_DOMAIN CALA_ACTION
-    cala_parse_args wings --domain panel.example.com --game-ports=25565,25566 -y
-    printf '%s|%s|%s|%s' "$CALA_ACTION" "$CALA_DOMAIN" "$CALA_GAME_PORTS" "$CALA_NONINTERACTIVE"
+    unset CALA_DOMAIN CALA_ACTION CALA_METHOD
+    cala_parse_args wings --method package --domain panel.example.com --game-ports=25565,25566 -y
+    printf '%s|%s|%s|%s|%s' "$CALA_ACTION" "$CALA_METHOD" "$CALA_DOMAIN" "$CALA_GAME_PORTS" "$CALA_NONINTERACTIVE"
   )"
-  assert_eq "$out" "wings|panel.example.com|25565,25566|1"
+  assert_eq "$out" "wings|package|panel.example.com|25565,25566|1"
   out="$(cala_parse_args --bogus x 2>&1)" && fail "unknown option accepted"
   assert_contains "$out" "unknown option --bogus"
   out="$(cala_parse_args --domain 2>&1)" && fail "missing value accepted"
@@ -24,6 +24,7 @@ test_parse_args() {
   assert_contains "$out" "Calagopus-Installer"
   out="$(cala_parse_args --help)"
   assert_contains "$out" CALA_EXTENSIONS
+  assert_contains "$out" CALA_METHOD
 }
 
 test_every_setting_is_documented() {

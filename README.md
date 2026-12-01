@@ -1,12 +1,14 @@
 # Calagopus-Installer
 
-One command that installs [Calagopus](https://calagopus.com) with Docker: the panel and Wings together
-(All-in-One), the panel alone, or a Wings node. It follows the official guides
+One command that installs [Calagopus](https://calagopus.com) via **Docker** (recommended; supports themes and
+extensions) or the **system package manager** (native APT on Debian/Ubuntu, DNF/RPM on Rocky Linux/AlmaLinux):
+the panel and Wings together (All-in-One), the panel alone, or a Wings node. It follows the official guides
 ([Your first VPS](https://calagopus.com/docs/panel/installation/first-vps),
 [Docker panel](https://calagopus.com/docs/panel/installation/docker),
+[Package manager panel](https://calagopus.com/docs/panel/installation/package-manager),
 [Docker Wings](https://calagopus.com/docs/wings/installation/docker),
 [reverse proxy](https://calagopus.com/docs/panel/next-steps/reverse-proxy)) step by step, and can add
-free Caloptreyx themes and extensions at the end.
+free Caloptreyx themes and extensions to Docker installs.
 
 > **Unofficial.** This project is not affiliated with or endorsed by the Calagopus project. Report installer
 > problems here, not to Calagopus.
@@ -49,50 +51,74 @@ green check, then `git tag -a vX.Y.Z -m vX.Y.Z && git push origin vX.Y.Z` and
 
 | Option | What it does |
 | --- | --- |
-| **All-in-One** (default) | Panel and Wings in one container (`compose.aio.yml`, or `compose.heavy.aio.yml` with the heavy image). The recommended setup for one server. |
-| **Panel only** | The standalone panel (`compose.yml`, or `compose.heavy.yml` with the heavy image), for setups with Wings on other hosts. |
-| **Wings node** | Wings in Docker (`compose.local.yml`), paired with an existing panel. |
-| **Extensions** | Adds Caloptreyx themes/extensions to a panel installed with the heavy image (with or without extensions). |
-| **Update** | Dumps the database, pulls new images and recreates the containers. `compose.yml` (with its key) and all data stay. |
-| **Uninstall** | Stops and removes the containers. Deleting the data needs a second confirmation: typing `DELETE`. |
+| **All-in-One** (default) | Panel and Wings on one server (Docker `compose.aio.yml` / `compose.heavy.aio.yml`, or native `calagopus-panel-aio` package). Recommended for one server. |
+| **Panel only** | The standalone panel (Docker `compose.yml` / `compose.heavy.yml`, or native `calagopus-panel` package without Docker), for setups with Wings on other hosts. |
+| **Wings node** | Wings node (Docker `compose.local.yml`, or native `calagopus-wings` package), paired with an existing panel. |
+| **Extensions** | Adds Caloptreyx themes/extensions to a Docker panel installed with the heavy image (with or without extensions). |
+| **Update** | Dumps the database, pulls new Docker images or upgrades the native package, and restarts. Configuration, keys and all data stay. |
+| **Uninstall** | Stops and removes containers or native services/packages. Deleting the data needs a second confirmation: typing `DELETE`. |
+
+### Install method: Docker vs Package manager
+
+Every install (`aio`, `panel`, `wings`) asks whether to install with **Docker** (default in non-interactive
+mode, `--method docker`) or the **system package manager** (`--method package`):
+
+- **Docker (recommended)**: runs Calagopus from the official compose files in `/opt/calagopus-panel` or
+  `/opt/calagopus-wings`, with bundled PostgreSQL and Valkey/Redis, and supports the heavy image and
+  Caloptreyx themes/extensions.
+- **Package manager (APT / DNF)**: installs the official `calagopus-panel-aio`, `calagopus-panel`, or
+  `calagopus-wings` packages from `packages.calagopus.com` with systemd services:
+  - Panel/AIO installs set up **PostgreSQL 18**, **Valkey** (or **Redis** on distros without Valkey),
+    `/etc/calagopus/.env` (mode 600), and `calagopus-panel.service`. Standalone **Panel only** does not
+    install or require Docker; **All-in-One** and **Wings** still install Docker for game server containers.
+  - Wings installs set up `calagopus-wings`, `/usr/local/bin/wings`, and `wings.service`.
+  - Themes and extensions are not supported on package manager installs (`--method package` conflicts with
+    `CALA_HEAVY=yes` and `CALA_EXTENSIONS`).
 
 ### All-in-One and Panel only
 
 1. Checks the OS, CPU architecture, RAM, disk and virtualization, and installs `curl`, `openssl`,
    `ca-certificates`, `dig`, `jq`, `unzip` and `ss` if they are missing.
-2. Asks for the install directory (default `/opt/calagopus-panel`), time zone, an optional domain, the
-   administrator account, the firewall, the panel image (standard or heavy) and extensions, then shows a
-   summary.
-3. Installs Docker with [get.docker.com](https://get.docker.com) if it is missing.
-4. Downloads the official compose file, generates the encryption key with `openssl rand -hex 16`, binds the
-   panel to `127.0.0.1:8000`, sets the time zone, and makes `compose.yml` and `wings-config.yml` mode 600.
-5. Starts the stack and waits for the panel.
-6. Creates the administrator account through the panel's own API while it only listens on `127.0.0.1`, then
+2. Asks for the install method (`docker` or `package`), install directory and time zone (Docker only), an
+   optional domain, the administrator account, the firewall, and (for Docker) the panel image and extensions,
+   then shows a summary.
+3. Sets up the runtime:
+   - **Docker**: installs Docker with [get.docker.com](https://get.docker.com) if missing, downloads the
+     official compose file, generates the encryption key, binds port 8000 to `127.0.0.1`, sets the time zone,
+     and makes `compose.yml` and `wings-config.yml` mode 600.
+   - **Package manager**: installs Docker (AIO only), PostgreSQL 18, Valkey/Redis, the `panel` database and
+     `calagopus` role, the Calagopus APT/RPM repository and package (`calagopus-panel-aio` or
+     `calagopus-panel`), writes `/etc/calagopus/.env` (mode 600) with a new encryption key and `BIND=127.0.0.1`,
+     and installs `calagopus-panel.service`.
+4. Starts the panel and waits for it on `127.0.0.1:8000`.
+5. Creates the administrator account through the panel's own API while it only listens on `127.0.0.1`, then
    completes the wizard's Configuration step: **Application URL** set to the real address, public
    registration off, passkeys on for a domain. The wizard resumes at **Egg Repositories** when you sign in.
-7. Makes the panel reachable:
+6. Makes the panel reachable:
    - **With a domain**: checks the A/AAAA records against the server's public IP (warns on a mismatch, a
-     Cloudflare-proxied record or a stray AAAA record), sets `APP_TRUSTED_PROXIES` to the Docker gateway,
-     installs Caddy and writes the reverse-proxy site from the docs. Caddy gets the certificate.
+     Cloudflare-proxied record or a stray AAAA record), sets `APP_TRUSTED_PROXIES` (Docker gateway, or
+     `127.0.0.1,::1` for package installs), installs Caddy and writes the reverse-proxy site from the docs.
+     Caddy gets the certificate.
    - **Without a domain**: publishes port 8000 on all addresses (`http://<ip>:8000`) and reminds you that the
      password then crosses the internet in plain text.
-8. Optionally configures the firewall, builds the chosen extensions, and prints a summary: the URL, where the
-   files are, how to update, the backup reminder and the next steps (allocation, egg, server).
+7. Optionally configures the firewall, builds the chosen extensions (Docker only), and prints a summary: the
+   URL, where the files are, how to update, the backup reminder and the next steps (allocation, egg, server).
 
-It never regenerates the key: if `compose.yml` already exists, the install stops and offers Update instead.
-**Back up `compose.yml`**: it holds the key that decrypts the panel's stored secrets.
+It never regenerates the key: if `compose.yml` (Docker) or `/etc/calagopus/.env` (package) already exists,
+the install stops and offers Update instead. **Back up `compose.yml` or `/etc/calagopus/.env`**: it holds
+the key that decrypts the panel's stored secrets.
 
 If you answer *no* to creating the administrator, the panel stays on `127.0.0.1` and the summary shows the
 SSH-tunnel steps from the docs. The panel is never left publicly reachable without an administrator.
 
 ### Wings node
 
-Installs Wings to `/opt/calagopus-wings` (config in `config/`, game data in `/var/lib/calagopus-wings`). By
-default Wings starts without a configuration and waits for pairing: the installer prints the pairing code
-from its log, and you add the node with **Admin → Nodes → Create → Pair a Waiting Node** using
-`http://<node-ip>:8080`. Alternatively, paste the Panel URL and enrollment code from the node's
-**Configuration → Generate Enrollment Command**: Wings then enrolls on its first start, and the installer
-removes the used code from `compose.yml` afterwards.
+Installs Wings to `/opt/calagopus-wings` (Docker) or `/etc/calagopus-wings` (package manager), with game data
+in `/var/lib/calagopus-wings`. By default Wings starts without a configuration and waits for pairing: the
+installer prints the pairing code from its log, and you add the node with **Admin → Nodes → Create → Pair a
+Waiting Node** using `http://<node-ip>:8080`. Alternatively, paste the Panel URL and enrollment code from the
+node's **Configuration → Generate Enrollment Command**: Wings then enrolls automatically, and in Docker mode
+the installer removes the used code from `compose.yml` afterwards.
 
 ## Caloptreyx themes and extensions
 
@@ -157,8 +183,9 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
 | Variable | Meaning |
 | --- | --- |
 | `CALA_ACTION` | `aio`, `panel`, `wings`, `extensions`, `update`, `uninstall` (or the first argument) |
-| `CALA_PANEL_DIR` / `CALA_WINGS_DIR` | Install directories (`/opt/calagopus-panel`, `/opt/calagopus-wings`) |
-| `CALA_TIMEZONE` | Container time zone (default: the host's) |
+| `CALA_METHOD` | `docker` (default) or `package` (native APT/RPM package; conflicts with `CALA_HEAVY=yes` / `CALA_EXTENSIONS`) |
+| `CALA_PANEL_DIR` / `CALA_WINGS_DIR` | Docker install directories (`/opt/calagopus-panel`, `/opt/calagopus-wings`) |
+| `CALA_TIMEZONE` | Container time zone for Docker (default: the host's) |
 | `CALA_DOMAIN` | Domain for HTTPS; empty = no domain |
 | `CALA_PUBLIC_IP` | Public IPv4 (default: detected) |
 | `CALA_IGNORE_DNS` | `yes` = continue when DNS does not point here |
@@ -179,7 +206,7 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
 | `CALA_PANEL_TIMEOUT` | Seconds to wait for the panel to start (900) |
 | `CALA_INSTALLER_REF` | Branch or tag of this repository the one-liner downloads (default: the script's release tag, `v<version>`) |
 | `CALA_LOG_FILE` | Log file (`/var/log/calagopus-installer.log`) |
-| `--dry-run` | Detect the system and install the prerequisites, then stop before Docker |
+| `--dry-run` | Detect the system and install the prerequisites, then stop before installing |
 
 `install.sh --help` prints the same list.
 
@@ -189,19 +216,22 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
   over that loopback address, then turns public registration off before opening the port.
 - The admin password is passed to the panel in a request body read from a private temporary file, never on a
   command line, and is not logged.
-- `compose.yml` (encryption key) and `wings-config.yml` are mode 600, as is the log.
-- Downloads come from the official sources (get.docker.com, the calagopus/panel and calagopus/wings
-  repositories, Caddy's package repositories, Caloptreyx GitHub releases) over HTTPS; extension archives are
-  checksum-verified when the release publishes a checksum.
+- `compose.yml` (Docker) or `/etc/calagopus/.env` (package) and `wings-config.yml` are mode 600, as is the log.
+- Downloads come from the official sources (get.docker.com, packages.calagopus.com, the PostgreSQL PGDG
+  repositories, the calagopus/panel and calagopus/wings repositories, Caddy's package repositories,
+  Caloptreyx GitHub releases) over HTTPS; extension archives are checksum-verified when the release publishes
+  a checksum.
 - Without a domain the panel is plain HTTP: limit port 8000 to your IP in the provider's firewall and enable
   two-factor authentication.
 
 ## Uninstall
 
-Choose **Uninstall** in the menu (or `install.sh uninstall`). It removes the containers and, with the
-installer's Caddy site, takes that site out of the Caddyfile. Data is kept unless you also answer yes to
-deleting it **and** type `DELETE`; then the install directory, the database, Wings' configuration and every
-game server's files (`/var/lib/calagopus-wings`) are deleted. Docker, the Caddy package and firewall rules stay.
+Choose **Uninstall** in the menu (or `install.sh uninstall`). It removes the containers (Docker) or systemd
+service and package (package manager) and, with the installer's Caddy site, takes that site out of the
+Caddyfile. Data is kept unless you also answer yes to deleting it **and** type `DELETE`; then the install
+directory, the database (including the PostgreSQL `panel` database and `calagopus` role for package installs),
+Wings' configuration and every game server's files (`/var/lib/calagopus-wings`) are deleted. PostgreSQL,
+Valkey/Redis, Docker, the Caddy package and firewall rules stay.
 
 ## Development
 

@@ -1,30 +1,94 @@
 # shellcheck shell=bash
-# All-in-One (panel + Wings in one container) and standalone panel installs.
-# Follows https://calagopus.com/docs/panel/installation/first-vps and /docs/panel/installation/docker.
+# All-in-One (panel + Wings) and standalone panel installs (Docker or native APT/RPM package).
+# Follows https://calagopus.com/docs/panel/installation/first-vps, /docker and /package-manager.
 
 CALA_PANEL_LOCAL="http://127.0.0.1:8000"
 
 # --- questions -----------------------------------------------------------------------------------
 
+# Docker or system package manager: sets CALA_METHOD=docker|package.
+# For panel/aio, CALA_HEAVY=yes or CALA_EXTENSIONS naming extensions imply docker, and conflict with
+# an explicit CALA_METHOD=package.
+cala_method_questions() {
+  local mode="$1"
+  if [[ "$mode" == wings ]]; then
+    cala_choose CALA_METHOD "How do you want to install Wings?" docker \
+      "docker|Docker (recommended)" \
+      "package|Package manager (native APT/RPM package; Docker still needed for game servers)"
+    return 0
+  fi
+
+  local named="" heavy_val="" needs_docker=no
+  if cala_is_set CALA_EXTENSIONS; then
+    named="$(cala_env_extension_keys)" || exit 1
+  fi
+  if cala_is_set CALA_HEAVY; then
+    heavy_val="$(cala_yes_no_value "$CALA_HEAVY")"
+    [[ -n "$heavy_val" ]] || cala_die "CALA_HEAVY: '$CALA_HEAVY' is not yes or no"
+  fi
+  if [[ "$heavy_val" == yes || -n "$named" ]]; then
+    needs_docker=yes
+  fi
+
+  if cala_is_set CALA_METHOD; then
+    cala_choose CALA_METHOD "How do you want to install Calagopus?" docker \
+      "docker|Docker (recommended; supports themes and extensions)" \
+      "package|Package manager (native APT/RPM package; no extensions)"
+    if [[ "$CALA_METHOD" == package && "$needs_docker" == yes ]]; then
+      cala_die "CALA_METHOD=package conflicts with CALA_HEAVY/CALA_EXTENSIONS: extensions and the heavy image require --method docker."
+    fi
+    return 0
+  fi
+
+  if [[ "$needs_docker" == yes ]]; then
+    CALA_METHOD=docker
+    cala_info "Install method: Docker (extensions and the heavy image require Docker)."
+    return 0
+  fi
+
+  cala_choose CALA_METHOD "How do you want to install Calagopus?" docker \
+    "docker|Docker (recommended; supports themes and extensions)" \
+    "package|Package manager (native APT/RPM package; no extensions)"
+}
+
 cala_panel_questions() {
   local mode="$1"
 
-  cala_step "Panel settings"
-  cala_ask CALA_PANEL_DIR "Install directory" /opt/calagopus-panel cala_valid_install_dir "an absolute directory path"
-  if [[ -f "$CALA_PANEL_DIR/compose.yml" ]]; then
-    cala_warn "Calagopus is already installed in $CALA_PANEL_DIR. Installing again would replace its encryption key."
-    if ((CALA_INTERACTIVE == 1)); then
-      local CALA_RUN_UPDATE
-      cala_ask_yes_no CALA_RUN_UPDATE "Update the existing install instead?" y
-      if [[ "$CALA_RUN_UPDATE" == yes ]]; then
-        cala_update
-        exit 0
-      fi
-    fi
-    cala_die "refusing to install over an existing panel. Use the Update action, or Uninstall first."
-  fi
+  cala_step "Install method"
+  cala_method_questions "$mode"
 
-  cala_ask CALA_TIMEZONE "Time zone for the containers" "$(cala_detect_timezone)" cala_valid_timezone "a time zone like Europe/Berlin or UTC"
+  cala_step "Panel settings"
+  if [[ "$CALA_METHOD" == package ]]; then
+    CALA_PANEL_DIR="$CALA_PKG_PANEL_DIR"
+    if [[ -f "$CALA_PANEL_DIR/.env" ]]; then
+      cala_warn "Calagopus is already installed in $CALA_PANEL_DIR. Installing again would replace its encryption key."
+      if ((CALA_INTERACTIVE == 1)); then
+        local CALA_RUN_UPDATE
+        cala_ask_yes_no CALA_RUN_UPDATE "Update the existing install instead?" y
+        if [[ "$CALA_RUN_UPDATE" == yes ]]; then
+          cala_update
+          exit 0
+        fi
+      fi
+      cala_die "refusing to install over an existing panel. Use the Update action, or Uninstall first."
+    fi
+  else
+    cala_ask CALA_PANEL_DIR "Install directory" /opt/calagopus-panel cala_valid_install_dir "an absolute directory path"
+    if [[ -f "$CALA_PANEL_DIR/compose.yml" ]]; then
+      cala_warn "Calagopus is already installed in $CALA_PANEL_DIR. Installing again would replace its encryption key."
+      if ((CALA_INTERACTIVE == 1)); then
+        local CALA_RUN_UPDATE
+        cala_ask_yes_no CALA_RUN_UPDATE "Update the existing install instead?" y
+        if [[ "$CALA_RUN_UPDATE" == yes ]]; then
+          cala_update
+          exit 0
+        fi
+      fi
+      cala_die "refusing to install over an existing panel. Use the Update action, or Uninstall first."
+    fi
+
+    cala_ask CALA_TIMEZONE "Time zone for the containers" "$(cala_detect_timezone)" cala_valid_timezone "a time zone like Europe/Berlin or UTC"
+  fi
 
   cala_info ""
   cala_info "With a domain, Caddy serves the panel over HTTPS (needs ports 80 and 443 and an A record)."
@@ -69,9 +133,14 @@ cala_panel_questions() {
   fi
 
   cala_firewall_questions "$mode"
-  cala_heavy_questions
-  cala_extension_questions
-  cala_heavy_for_picks
+  if [[ "$CALA_METHOD" == docker ]]; then
+    cala_heavy_questions
+    cala_extension_questions
+    cala_heavy_for_picks
+  else
+    CALA_HEAVY=no
+    CALA_EXTENSION_PICKS=()
+  fi
 }
 
 # Standard or heavy panel image: sets CALA_HEAVY=yes|no. Extensions named in CALA_EXTENSIONS need the heavy
@@ -145,8 +214,20 @@ cala_firewall_tcp_ports() {
 }
 
 cala_panel_summary() {
-  local mode="$1" heavy="$2"
+  local mode="$1" heavy="$2" method="${CALA_METHOD:-docker}"
   cala_step "Summary"
+  if [[ "$method" == package ]]; then
+    cala_info "Install:       $([[ "$mode" == aio ]] && echo "All-in-One (panel + Wings)" || echo "Panel only"), package manager ($(cala_panel_package_name "$mode"))"
+    cala_info "Directory:     $CALA_PANEL_DIR"
+    cala_info "Address:       $CALA_APP_URL"
+    cala_info "Admin account: $([[ "$CALA_CREATE_ADMIN" == yes ]] && echo "$CALA_ADMIN_USERNAME <$CALA_ADMIN_EMAIL>" || echo "create it yourself later")"
+    if [[ "$CALA_FIREWALL" == yes ]]; then
+      cala_info "Firewall:      TCP $(cala_firewall_tcp_ports "$mode" "$CALA_DOMAIN" "$CALA_SSH_PORT")${CALA_GAME_PORTS:+, games $CALA_GAME_PORTS}"
+    else
+      cala_info "Firewall:      unchanged"
+    fi
+    return 0
+  fi
   cala_info "Install:       $([[ "$mode" == aio ]] && echo "All-in-One (panel + Wings)" || echo "Panel only"), $([[ "$heavy" == yes ]] && echo "heavy image (extensions)" || echo "standard image")"
   cala_info "Directory:     $CALA_PANEL_DIR"
   cala_info "Address:       $CALA_APP_URL"
@@ -277,7 +358,16 @@ cala_install_panel() {
   cala_confirm_start
 
   if cala_truthy "${CALA_DRY_RUN:-no}"; then
-    cala_ok "Dry run: stopping before Docker. Nothing was installed besides the prerequisites."
+    if [[ "$CALA_METHOD" == package ]]; then
+      cala_ok "Dry run: stopping before installing packages and services. Nothing was installed besides the prerequisites."
+    else
+      cala_ok "Dry run: stopping before Docker. Nothing was installed besides the prerequisites."
+    fi
+    return 0
+  fi
+
+  if [[ "$CALA_METHOD" == package ]]; then
+    cala_install_panel_package "$mode"
     return 0
   fi
 
@@ -304,7 +394,7 @@ cala_install_panel() {
   cala_compose_bind_loopback "$compose" || cala_fail "could not bind port 8000 to 127.0.0.1 in $compose_name"
   cala_compose_set_timezone "$compose" "$CALA_TIMEZONE" || cala_fail "could not set the time zone in $compose_name"
   cala_ok "compose.yml written with a new encryption key, panel bound to 127.0.0.1:8000"
-  cala_write_state "$CALA_PANEL_DIR" "MODE=$mode" "DOMAIN=$CALA_DOMAIN" "APP_URL=$CALA_APP_URL" \
+  cala_write_state "$CALA_PANEL_DIR" "METHOD=docker" "MODE=$mode" "DOMAIN=$CALA_DOMAIN" "APP_URL=$CALA_APP_URL" \
     "INSTALLER_VERSION=$CALA_INSTALLER_VERSION" "INSTALLED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
   cala_step "Starting Calagopus"
@@ -341,6 +431,107 @@ cala_install_panel() {
   cala_panel_final_summary "$mode" "$heavy"
 }
 
+cala_install_panel_package() {
+  local mode="$1" pkg bin env_file="$CALA_PKG_PANEL_DIR/.env" pg_port db_pass uses_docker=no
+  pkg="$(cala_panel_package_name "$mode")"
+  bin="$(cala_panel_binary_path "$mode")"
+
+  if [[ "$mode" == aio ]]; then
+    uses_docker=yes
+    cala_step "Docker"
+    cala_install_docker
+  fi
+
+  cala_step "PostgreSQL 18"
+  cala_install_postgresql
+
+  cala_step "Valkey / Redis"
+  cala_install_valkey
+
+  cala_step "Setting up the database"
+  pg_port="$(cala_pg_port)"
+  db_pass="$(cala_random_alnum_32)" || cala_fail "could not generate a random database password"
+  cala_setup_panel_database "$pg_port" "$db_pass"
+
+  cala_step "Installing $pkg"
+  cala_add_calagopus_repo
+  cala_pkg_install "$pkg"
+  [[ -x "$bin" ]] || cala_fail "$pkg installed, but $bin was not found"
+  cala_ok "$pkg installed ($bin)"
+
+  cala_step "Setting up $CALA_PKG_PANEL_DIR"
+  mkdir -p "$CALA_PKG_PANEL_DIR"
+  cala_run "Downloading .env.example" curl -fsSL --retry 3 "$CALA_PANEL_ENV_URL" -o "$CALA_TMP/env.example"
+  install -m 600 "$CALA_TMP/env.example" "$env_file"
+  rm -f "$CALA_TMP/env.example"
+  cala_env_set_key "$env_file" "$(openssl rand -hex 16)" ||
+    cala_fail "could not set APP_ENCRYPTION_KEY in $env_file (did upstream change .env.example?)"
+  cala_env_set_database_url "$env_file" "postgresql://calagopus:${db_pass}@localhost:${pg_port}/panel" ||
+    cala_fail "could not set DATABASE_URL in $env_file (did upstream change .env.example?)"
+  cala_env_set "$env_file" BIND 127.0.0.1 ||
+    cala_fail "could not set BIND=127.0.0.1 in $env_file"
+  cala_ok ".env written with a new encryption key, panel bound to 127.0.0.1:8000"
+  cala_write_state "$CALA_PKG_PANEL_DIR" "METHOD=package" "MODE=$mode" "PACKAGE=$pkg" \
+    "DOMAIN=$CALA_DOMAIN" "APP_URL=$CALA_APP_URL" "DB_PORT=$pg_port" \
+    "INSTALLER_VERSION=$CALA_INSTALLER_VERSION" "INSTALLED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  cala_step "Starting Calagopus"
+  cala_run "Installing and starting $CALA_PANEL_SERVICE" bash -c "cd '$CALA_PKG_PANEL_DIR' && '$bin' service-install --override"
+  cala_info "Waiting for the panel on 127.0.0.1:8000 (the first start runs the database migrations)"
+  if ! cala_wait_http "$CALA_PANEL_LOCAL" "${CALA_PANEL_TIMEOUT:-900}"; then
+    cala_service_logs_to_log "$CALA_PANEL_SERVICE"
+    cala_fail "the panel did not answer on 127.0.0.1:8000 within ${CALA_PANEL_TIMEOUT:-900}s"
+  fi
+  cala_ok "The panel answers on 127.0.0.1:8000"
+
+  if [[ "$CALA_CREATE_ADMIN" == yes ]]; then
+    cala_step "Administrator account"
+    cala_create_admin
+  fi
+
+  cala_step "Making the panel reachable"
+  cala_panel_expose_package
+
+  if [[ "$CALA_FIREWALL" == yes ]]; then
+    cala_step "Firewall"
+    cala_configure_firewall "$(cala_firewall_tcp_ports "$mode" "$CALA_DOMAIN" "$CALA_SSH_PORT")" "${CALA_GAME_PORTS:-}" "$uses_docker"
+  fi
+
+  cala_panel_final_summary "$mode" no
+}
+
+cala_panel_expose_package() {
+  local env_file="$CALA_PKG_PANEL_DIR/.env"
+  if [[ "$CALA_CREATE_ADMIN" == no ]]; then
+    cala_warn "No administrator yet, so the panel stays on 127.0.0.1:8000 (see the end of this output)."
+    return 0
+  fi
+  if [[ -n "$CALA_DOMAIN" ]]; then
+    cala_env_set "$env_file" APP_TRUSTED_PROXIES 127.0.0.1,::1 ||
+      cala_fail "could not set APP_TRUSTED_PROXIES in $env_file"
+    cala_run "Restarting $CALA_PANEL_SERVICE to trust Caddy" systemctl restart "$CALA_PANEL_SERVICE"
+    cala_wait_http "$CALA_PANEL_LOCAL" 300 || {
+      cala_service_logs_to_log "$CALA_PANEL_SERVICE"
+      cala_fail "the panel did not come back after the restart"
+    }
+    cala_install_caddy
+    cala_configure_caddy "$CALA_DOMAIN"
+    if cala_wait_http "https://$CALA_DOMAIN" 90; then
+      cala_ok "https://$CALA_DOMAIN answers"
+    else
+      cala_warn "https://$CALA_DOMAIN does not answer yet. Check DNS and ports 80/443, and: journalctl -u caddy --no-pager -n 80"
+    fi
+  else
+    cala_env_set "$env_file" BIND 0.0.0.0 || cala_fail "could not set BIND=0.0.0.0 in $env_file"
+    cala_run "Restarting $CALA_PANEL_SERVICE to listen on port 8000" systemctl restart "$CALA_PANEL_SERVICE"
+    cala_wait_http "$CALA_PANEL_LOCAL" 300 || {
+      cala_service_logs_to_log "$CALA_PANEL_SERVICE"
+      cala_fail "the panel did not come back after the restart"
+    }
+    cala_ok "The panel listens on port 8000 on all addresses"
+  fi
+}
+
 cala_panel_expose() {
   local compose="$CALA_PANEL_DIR/compose.yml"
   if [[ "$CALA_CREATE_ADMIN" == no ]]; then
@@ -371,8 +562,8 @@ cala_panel_expose() {
 }
 
 cala_panel_final_summary() {
-  local mode="$1" heavy="$2" extensions=""
-  if [[ "$heavy" == yes ]]; then
+  local mode="$1" heavy="$2" method="${CALA_METHOD:-docker}" extensions=""
+  if [[ "$method" == docker && "$heavy" == yes ]]; then
     if ((${#CALA_EXTENSION_PICKS[@]} == 0)); then
       extensions=$'\n'"  Extensions:   none yet; the heavy image is ready for them. Add Caloptreyx ones with"
       extensions+=$'\n'"                $CALA_ONE_LINER   (choose Extensions), others as in"
@@ -403,7 +594,20 @@ EOF
 EOF
     fi
   fi
-  cat <<EOF
+  if [[ "$method" == package ]]; then
+    cat <<EOF
+
+  Files:        $CALA_PANEL_DIR (.env)$([[ "$mode" == aio ]] && printf '\n                /etc/calagopus-wings and /var/lib/calagopus-wings (Wings config and game data)')
+  Logs:         sudo journalctl -u $CALA_PANEL_SERVICE --no-pager -n 80
+  Update:       $CALA_ONE_LINER   (choose Update)
+
+  ${C_BOLD}Back up $CALA_PANEL_DIR/.env now.${C_RESET} It holds the encryption key and database password; without it
+  the stored secrets can't be decrypted. Keep a copy off this server, together with a database dump.
+
+  Next steps:
+EOF
+  else
+    cat <<EOF
 
   Files:        $CALA_PANEL_DIR (compose.yml, data/, postgres/)$([[ "$mode" == aio ]] && printf '\n                /etc/calagopus-wings and /var/lib/calagopus-wings (Wings config and game data)')
   Logs:         cd $CALA_PANEL_DIR && sudo docker compose logs --tail 80 web
@@ -415,6 +619,7 @@ EOF
 
   Next steps:
 EOF
+  fi
   if [[ "$mode" == aio ]]; then
     cat <<EOF
     - Admin -> Nodes -> Integrated Node: set Memory/Disk, then add an allocation (IP 0.0.0.0, alias

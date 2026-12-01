@@ -217,6 +217,8 @@ cala_detect_os() {
   OS_ID="$(cala_os_release_value "$file" ID)"
   OS_VERSION="$(cala_os_release_value "$file" VERSION_ID)"
   OS_NAME="$(cala_os_release_value "$file" PRETTY_NAME)"
+  OS_CODENAME="$(cala_os_release_value "$file" VERSION_CODENAME)"
+  [[ -n "$OS_CODENAME" ]] || OS_CODENAME="$(cala_os_release_value "$file" UBUNTU_CODENAME)"
   OS_ARCH="$(uname -m)"
   OS_FAMILY="$(cala_os_family "$OS_ID")"
   if [[ -z "$OS_FAMILY" ]]; then

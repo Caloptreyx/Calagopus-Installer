@@ -2,19 +2,36 @@
 # CI: checks a finished AIO/panel install. Run as root with the same CALA_* variables the install used.
 set -euo pipefail
 
-dir="${CALA_PANEL_DIR:-/opt/calagopus-panel}"
+method="${CALA_METHOD:-docker}"
+if [[ "$method" == package ]]; then
+  dir="${CALA_PANEL_DIR:-/etc/calagopus}"
+else
+  dir="${CALA_PANEL_DIR:-/opt/calagopus-panel}"
+fi
 base=http://127.0.0.1:8000
 fail() {
   echo "FAIL: $*" >&2
   exit 1
 }
 
-[[ "$(stat -c %a "$dir/compose.yml")" == 600 ]] || fail "compose.yml is not mode 600"
-grep -q 'APP_ENCRYPTION_KEY=[0-9a-f]\{32\}$' "$dir/compose.yml" || fail "no generated 32-hex-character encryption key"
-grep -q CHANGEME "$dir/compose.yml" && fail "CHANGEME left in compose.yml"
-grep -qE '^\s*-\s*8000:8000' "$dir/compose.yml" || fail "port 8000 was not opened after the admin was created"
-ss -Hltn 'sport = :8000' | grep -qE '0\.0\.0\.0:8000|\*:8000|\[::\]:8000' || fail "nothing listens publicly on 8000"
-echo "ok: compose.yml (mode 600, key, port 8000 published)"
+if [[ "$method" == package ]]; then
+  [[ "$(stat -c %a "$dir/.env")" == 600 ]] || fail ".env is not mode 600"
+  grep -qE '^APP_ENCRYPTION_KEY="?[0-9a-f]{32}"?$' "$dir/.env" || fail "no generated 32-hex-character encryption key in .env"
+  grep -q CHANGEME "$dir/.env" && fail "CHANGEME left in .env"
+  grep -qE '^BIND="?0\.0\.0\.0"?$' "$dir/.env" || fail "BIND=0.0.0.0 was not set after the admin was created"
+  systemctl is-active --quiet calagopus-panel || fail "calagopus-panel.service is not active"
+  ss -Hltn 'sport = :8000' | grep -qE '0\.0\.0\.0:8000|\*:8000|\[::\]:8000' || fail "nothing listens publicly on 8000"
+  grep -q '^METHOD=package$' "$dir/.calagopus-installer.env" || fail "state file missing METHOD=package"
+  grep -q '^PACKAGE=' "$dir/.calagopus-installer.env" || fail "state file missing PACKAGE="
+  echo "ok: .env (mode 600, key, BIND=0.0.0.0) and calagopus-panel.service active"
+else
+  [[ "$(stat -c %a "$dir/compose.yml")" == 600 ]] || fail "compose.yml is not mode 600"
+  grep -q 'APP_ENCRYPTION_KEY=[0-9a-f]\{32\}$' "$dir/compose.yml" || fail "no generated 32-hex-character encryption key"
+  grep -q CHANGEME "$dir/compose.yml" && fail "CHANGEME left in compose.yml"
+  grep -qE '^\s*-\s*8000:8000' "$dir/compose.yml" || fail "port 8000 was not opened after the admin was created"
+  ss -Hltn 'sport = :8000' | grep -qE '0\.0\.0\.0:8000|\*:8000|\[::\]:8000' || fail "nothing listens publicly on 8000"
+  echo "ok: compose.yml (mode 600, key, port 8000 published)"
+fi
 
 settings="$(curl -fsS "$base/api/settings")"
 url="$(jq -r '.app.url' <<<"$settings")"

@@ -204,9 +204,9 @@ cala_firewall_port_spec() {
   fi
 }
 
-# cala_configure_firewall "tcp ports" "game ports (tcp+udp, comma list)"
+# cala_configure_firewall "tcp ports" "game ports (tcp+udp, comma list)" [uses_docker=yes]
 cala_configure_firewall() {
-  local tcp_ports="$1" game_ports="${2// /}" port spec game=()
+  local tcp_ports="$1" game_ports="${2// /}" uses_docker="${3:-yes}" port spec game=()
   [[ -n "$game_ports" ]] && IFS=, read -r -a game <<<"$game_ports"
   case "$OS_FAMILY" in
     debian)
@@ -235,5 +235,7 @@ cala_configure_firewall() {
       ;;
     *) cala_warn "no supported firewall tool for this OS; skipping the firewall" ;;
   esac
-  cala_warn "Docker's published ports bypass the host firewall (https://docs.docker.com/engine/network/packet-filtering-firewalls/). Your provider's firewall is what really protects them."
+  if [[ "$uses_docker" == yes ]]; then
+    cala_warn "Docker's published ports bypass the host firewall (https://docs.docker.com/engine/network/packet-filtering-firewalls/). Your provider's firewall is what really protects them."
+  fi
 }

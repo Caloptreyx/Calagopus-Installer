@@ -18,6 +18,8 @@ source "$CALA_ROOT/lib/checks.sh"
 source "$CALA_ROOT/lib/system.sh"
 # shellcheck source=../lib/compose.sh
 source "$CALA_ROOT/lib/compose.sh"
+# shellcheck source=../lib/pkg.sh
+source "$CALA_ROOT/lib/pkg.sh"
 # shellcheck source=../installers/panel.sh
 source "$CALA_ROOT/installers/panel.sh"
 # shellcheck source=../installers/extensions.sh

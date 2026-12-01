@@ -1,6 +1,6 @@
 # Lint and unit tests, OS detection in each supported distribution (dry run), and real installs on the runner:
-# All-in-One (install, update, uninstall), a Wings node, an All-in-One with one Caloptreyx extension, and an
-# All-in-One on the heavy image without extensions.
+# Docker All-in-One (install, update, uninstall), Wings node, All-in-One with one Caloptreyx extension,
+# All-in-One on the heavy image without extensions, and package-manager installs (AIO, panel, Wings).
 name: Check
 
 on:
@@ -66,9 +66,9 @@ jobs:
 
       # The prompts, answered through a terminal (script(1) gives the installer a /dev/tty), up to the summary.
       # The standard image (default) is chosen, then picking extensions switches to the heavy image.
-      - name: Interactive dry run
+      - name: Interactive dry run (Docker)
         run: |
-          printf '%s\n' 1 "" "" "" "" ci@example.com ci_admin ci-password-123 ci-password-123 n "" y "1 2 3" 2 y > /tmp/answers
+          printf '%s\n' 1 "" "" "" "" "" ci@example.com ci_admin ci-password-123 ci-password-123 n "" y "1 2 3" 2 y > /tmp/answers
           (cat /tmp/answers; sleep 20) | sudo script -qefc "bash install.sh --dry-run" /tmp/typescript > /dev/null
           sudo cat /tmp/typescript
           grep -q 'Selected: zoron updater' /tmp/typescript
@@ -76,6 +76,15 @@ jobs:
           grep -q 'All-in-One (panel + Wings), heavy image (extensions)' /tmp/typescript
           grep -q 'Dry run: stopping before Docker' /tmp/typescript
           # (type-ahead input is echoed into the typescript, so only the log is checked for the password)
+          if sudo grep -q ci-password-123 /var/log/calagopus-installer.log; then echo "password in the log"; exit 1; fi
+
+      - name: Interactive dry run (package manager)
+        run: |
+          printf '%s\n' 1 2 "" "" ci@example.com ci_admin ci-password-123 ci-password-123 n y > /tmp/answers-pkg
+          (cat /tmp/answers-pkg; sleep 20) | sudo script -qefc "bash install.sh --dry-run" /tmp/typescript-pkg > /dev/null
+          sudo cat /tmp/typescript-pkg
+          grep -q 'All-in-One (panel + Wings), package manager (calagopus-panel-aio)' /tmp/typescript-pkg
+          grep -q 'Dry run: stopping before installing packages and services' /tmp/typescript-pkg
           if sudo grep -q ci-password-123 /var/log/calagopus-installer.log; then echo "password in the log"; exit 1; fi
 
   distros:
@@ -109,6 +118,9 @@ jobs:
               for c in curl openssl dig jq unzip tar ss; do command -v "$c" >/dev/null || { echo "missing $c"; exit 1; }; done
               bash /src/install.sh wings --non-interactive --dry-run
               bash /src/install.sh panel --non-interactive --dry-run --domain example.com --ignore-dns yes --heavy yes
+              bash /src/install.sh aio --method package --non-interactive --dry-run
+              bash /src/install.sh panel --method package --non-interactive --dry-run --domain example.com --ignore-dns yes
+              bash /src/install.sh wings --method package --non-interactive --dry-run
               tail -n 5 /var/log/calagopus-installer.log
             '
 
@@ -316,6 +328,89 @@ jobs:
         run: |
           sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
           sudo test ! -e /opt/calagopus-panel
+
+      - name: Installer log
+        if: always()
+        run: sudo tail -n 150 /var/log/calagopus-installer.log || true
+
+  package:
+    name: Package manager installs (AIO, panel, Wings)
+    needs: lint
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    env:
+      CALA_METHOD: package
+      CALA_ADMIN_EMAIL: ci@example.com
+      CALA_ADMIN_USERNAME: ci_admin
+      CALA_ADMIN_PASSWORD: ci-password-123
+      CALA_FIREWALL: "no"
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: AIO package install (non-interactive, no domain)
+        run: sudo -E bash install.sh aio --method package --non-interactive
+
+      - name: Verify AIO package install
+        run: |
+          sudo -E bash tests/ci/verify-panel.sh
+          sudo test -x /usr/local/bin/calagopus-panel-aio
+          sudo grep -q '/usr/local/bin/calagopus-panel-aio' /etc/systemd/system/calagopus-panel.service
+
+      - name: A second AIO package install is refused
+        run: |
+          if sudo -E bash install.sh aio --method package --non-interactive; then
+            echo "the installer replaced an existing package install"; exit 1
+          fi
+
+      - name: Extensions action is refused for package installs
+        run: |
+          if sudo -E bash install.sh extensions --non-interactive > /tmp/ext-pkg.out 2>&1; then
+            cat /tmp/ext-pkg.out; echo "extensions action accepted a package panel"; exit 1
+          fi
+          cat /tmp/ext-pkg.out
+          grep -q 'package manager' /tmp/ext-pkg.out
+
+      - name: Update AIO package install
+        run: |
+          sudo -E bash install.sh update --non-interactive
+          sudo ls -l /etc/calagopus/backups/
+          sudo test -n "$(sudo find /etc/calagopus/backups -name 'panel-*.backup' -size +1k)"
+          curl -fsS http://127.0.0.1:8000/api/settings | jq -e '.app.registration_enabled == false'
+
+      - name: Uninstall AIO package install with data
+        run: |
+          sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
+          sudo test ! -e /etc/calagopus
+          sudo test ! -e /etc/systemd/system/calagopus-panel.service
+          sudo test ! -e /var/lib/calagopus-wings
+          ! dpkg-query -W -f='${Status}' calagopus-panel-aio 2>/dev/null | grep -q 'install ok installed'
+
+      - name: Standalone panel package install, verify, uninstall
+        run: |
+          sudo -E bash install.sh panel --method package --non-interactive
+          sudo -E bash tests/ci/verify-panel.sh
+          sudo test -x /usr/local/bin/calagopus-panel
+          sudo grep -q '/usr/local/bin/calagopus-panel' /etc/systemd/system/calagopus-panel.service
+          sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
+          sudo test ! -e /etc/calagopus
+          sudo test ! -e /etc/systemd/system/calagopus-panel.service
+
+      - name: Wings package install, verify, update, uninstall
+        run: |
+          sudo -E bash install.sh wings --method package --non-interactive
+          sudo test -x /usr/local/bin/calagopus-wings
+          sudo test -L /usr/local/bin/wings
+          sudo systemctl is-active --quiet wings
+          code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/)"
+          echo "Wings answered HTTP $code"
+          test "$code" != 000
+          sudo grep -q '^METHOD=package$' /etc/calagopus-wings/.calagopus-installer.env
+          sudo -E bash install.sh update --non-interactive
+          sudo systemctl is-active --quiet wings
+          sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
+          sudo test ! -e /etc/calagopus-wings
+          sudo test ! -e /etc/systemd/system/wings.service
+          sudo test ! -L /usr/local/bin/wings
 
       - name: Installer log
         if: always()

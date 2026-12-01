@@ -166,28 +166,51 @@ cala_unregister() {
   rm -f "$CALA_REGISTRY.tmp"
 }
 
-# Prints "kind dir" for every install found: kind is aio, panel or wings.
+# Prints "kind dir" for every install found (Docker or package): kind is aio, panel or wings.
 cala_find_installs() {
-  local candidates=() dir kind seen=" "
+  local candidates=() dir kind pkg seen=" "
+  local pkg_panel="${CALA_PKG_PANEL_DIR:-/etc/calagopus}"
+  local pkg_wings="${CALA_PKG_WINGS_DIR:-/etc/calagopus-wings}"
+  local systemd_dir="${CALA_SYSTEMD_DIR:-/etc/systemd/system}"
   [[ -f "$CALA_REGISTRY" ]] && mapfile -t candidates <"$CALA_REGISTRY"
-  candidates+=(/opt/calagopus-panel /opt/calagopus-wings)
+  candidates+=(/opt/calagopus-panel /opt/calagopus-wings "$pkg_panel" "$pkg_wings")
   [[ -n "${CALA_PANEL_DIR:-}" ]] && candidates+=("$CALA_PANEL_DIR")
   [[ -n "${CALA_WINGS_DIR:-}" ]] && candidates+=("$CALA_WINGS_DIR")
   for dir in "${candidates[@]}"; do
-    [[ -n "$dir" && -f "$dir/compose.yml" && "$seen" != *" $dir "* ]] || continue
-    seen+="$dir "
-    kind="$(cala_state_value "$dir" MODE)"
-    if [[ -z "$kind" ]]; then
-      if grep -q 'calagopus/wings:' "$dir/compose.yml"; then
-        kind=wings
-      elif cala_compose_is_aio "$dir/compose.yml"; then
-        kind=aio
-      elif [[ -n "$(cala_compose_panel_image "$dir/compose.yml")" ]]; then
-        kind=panel
-      else
-        continue
+    [[ -n "$dir" && "$seen" != *" $dir "* ]] || continue
+    kind=""
+    if [[ -f "$dir/compose.yml" ]]; then
+      kind="$(cala_state_value "$dir" MODE)"
+      if [[ -z "$kind" ]]; then
+        if grep -q 'calagopus/wings:' "$dir/compose.yml"; then
+          kind=wings
+        elif cala_compose_is_aio "$dir/compose.yml"; then
+          kind=aio
+        elif [[ -n "$(cala_compose_panel_image "$dir/compose.yml")" ]]; then
+          kind=panel
+        fi
       fi
+    elif [[ -f "$dir/$CALA_STATE_FILE" && "$(cala_state_value "$dir" METHOD)" == package ]]; then
+      kind="$(cala_state_value "$dir" MODE)"
+      if [[ -z "$kind" ]]; then
+        pkg="$(cala_state_value "$dir" PACKAGE)"
+        case "$pkg" in
+          calagopus-panel-aio) kind=aio ;;
+          calagopus-panel) kind=panel ;;
+          calagopus-wings) kind=wings ;;
+        esac
+      fi
+    elif [[ "$dir" == "$pkg_panel" && -f "$dir/.env" && -f "$systemd_dir/calagopus-panel.service" ]]; then
+      if grep -q 'calagopus-panel-aio' "$systemd_dir/calagopus-panel.service"; then
+        kind=aio
+      else
+        kind=panel
+      fi
+    elif [[ "$dir" == "$pkg_wings" && -f "$systemd_dir/wings.service" ]]; then
+      kind=wings
     fi
+    [[ -n "$kind" ]] || continue
+    seen+="$dir "
     printf '%s %s\n' "$kind" "$dir"
   done
 }

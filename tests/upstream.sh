@@ -10,6 +10,8 @@ source "$CALA_ROOT/lib/core.sh"
 source "$CALA_ROOT/lib/checks.sh"
 # shellcheck source=../lib/compose.sh
 source "$CALA_ROOT/lib/compose.sh"
+# shellcheck source=../lib/pkg.sh
+source "$CALA_ROOT/lib/pkg.sh"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -52,5 +54,13 @@ if ! grep -q '8080:8080' "$file" || ! grep -q '2022:2022' "$file" || ! grep -q '
   echo "  FAIL wings compose no longer publishes 8080/2022 or mounts ./config"
   failed=1
 fi
+
+file="$work/.env.example"
+curl -fsSL --retry 3 "$CALA_PANEL_ENV_URL" -o "$file"
+check cala_env_set_key "$file" 0123456789abcdef0123456789abcdef
+check cala_env_set_database_url "$file" "postgresql://calagopus:testpass@localhost:5432/panel"
+check cala_env_set "$file" BIND 127.0.0.1
+check cala_env_set "$file" BIND 0.0.0.0
+check cala_env_set "$file" APP_TRUSTED_PROXIES 127.0.0.1,::1
 
 exit "$failed"
