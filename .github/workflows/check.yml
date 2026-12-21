@@ -221,9 +221,9 @@ jobs:
           sudo openssl x509 -in /etc/ssl/certs/wings/fullchain.pem -noout -ext subjectAltName | grep -q 'DNS:node1.example.com'
           sudo grep -q "CALAGOPUS_API_SSL_ENABLED: 'true'" /opt/calagopus-wings/compose.yml
           (cd /opt/calagopus-wings && sudo docker compose logs --no-color wings) | tee /tmp/wings-ss.log
-          grep -q 'applied environment override api.ssl.enabled' /tmp/wings-ss.log
-          grep -q 'applied environment override api.ssl.cert' /tmp/wings-ss.log
-          grep -q 'applied environment override api.ssl.key' /tmp/wings-ss.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_ENABLED -> api.ssl.enabled' /tmp/wings-ss.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_CERT -> api.ssl.cert' /tmp/wings-ss.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_KEY -> api.ssl.key' /tmp/wings-ss.log
           sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
           sudo test ! -e /opt/calagopus-wings
           sudo test ! -e /etc/ssl/certs/wings/fullchain.pem
@@ -242,7 +242,9 @@ jobs:
           sudo cmp -s /tmp/custom-wings.key /etc/ssl/certs/wings/privkey.pem
           sudo grep -q "CALAGOPUS_API_SSL_ENABLED: 'true'" /opt/calagopus-wings/compose.yml
           (cd /opt/calagopus-wings && sudo docker compose logs --no-color wings) | tee /tmp/wings-custom.log
-          grep -q 'applied environment override api.ssl.enabled' /tmp/wings-custom.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_ENABLED -> api.ssl.enabled' /tmp/wings-custom.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_CERT -> api.ssl.cert' /tmp/wings-custom.log
+          grep -q 'applied environment override CALAGOPUS_API_SSL_KEY -> api.ssl.key' /tmp/wings-custom.log
           sudo -E bash install.sh uninstall --non-interactive --uninstall-confirm yes --remove-data yes --remove-data-confirm DELETE
           sudo test ! -e /opt/calagopus-wings
           sudo test ! -e /etc/ssl/certs/wings/fullchain.pem
