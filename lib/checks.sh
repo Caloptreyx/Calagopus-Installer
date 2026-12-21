@@ -8,6 +8,10 @@ cala_valid_email() {
   [[ ${#1} -le 254 && "$1" =~ ^[^@[:space:]\"\'\\]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]
 }
 
+cala_valid_email_or_empty() {
+  [[ -z "$1" ]] || cala_valid_email "$1"
+}
+
 # The panel's own rule for usernames: 3 to 48 letters, digits or underscores.
 cala_valid_username() {
   [[ "$1" =~ ^[A-Za-z0-9_]{3,48}$ ]]
@@ -92,6 +96,42 @@ cala_valid_enroll_code() {
 
 cala_valid_enroll_code_or_empty() {
   [[ -z "$1" ]] || cala_valid_enroll_code "$1"
+}
+
+cala_valid_cert_file() {
+  [[ "$1" == /* && "$1" != *$'\n'* && -f "$1" && -r "$1" ]] &&
+    openssl x509 -in "$1" -noout >/dev/null 2>&1
+}
+
+cala_valid_key_file() {
+  [[ "$1" == /* && "$1" != *$'\n'* && -f "$1" && -r "$1" ]] &&
+    openssl pkey -in "$1" -passin pass: -noout >/dev/null 2>&1
+}
+
+cala_cert_matches_key() {
+  local cert="$1" key="$2" cert_pub key_pub
+  cert_pub="$(openssl x509 -in "$cert" -pubkey -noout 2>/dev/null)" || return 1
+  key_pub="$(openssl pkey -in "$key" -passin pass: -pubout 2>/dev/null)" || return 1
+  [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]]
+}
+
+# Prints the first non-wildcard domain from a certificate's SANs or CN, if any.
+cala_cert_first_domain() {
+  local cert="$1" entry name
+  while IFS= read -r entry; do
+    name="${entry#DNS:}"
+    name="${name,,}"
+    if cala_valid_domain "$name"; then
+      printf '%s' "$name"
+      return 0
+    fi
+  done < <(openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | grep -oE 'DNS:[^,[:space:]]+' || true)
+  name="$(openssl x509 -in "$cert" -noout -subject -nameopt multiline 2>/dev/null |
+    awk -F' = ' '/commonName/ { print tolower($2); exit }')"
+  if cala_valid_domain "$name"; then
+    printf '%s' "$name"
+  fi
+  return 0
 }
 
 # --- IP helpers ----------------------------------------------------------------------------------
@@ -394,7 +434,7 @@ cala_check_dns() {
         problems=1
         ;;
       cloudflare\ *)
-        cala_warn "$domain resolves to Cloudflare (${finding#* }): set the record to DNS only (grey cloud) so Caddy can get a certificate."
+        cala_warn "$domain resolves to Cloudflare (${finding#* }): set the record to DNS only (grey cloud) so a certificate can be issued."
         problems=1
         ;;
       stray_aaaa\ *)

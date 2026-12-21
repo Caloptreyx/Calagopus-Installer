@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+- Wings node installs now offer an HTTPS certificate option (`CALA_WINGS_CERT` / `--wings-cert`):
+  - `none` (default): plain HTTP on port 8080.
+  - `letsencrypt`: checks DNS, installs Certbot, obtains a standalone Let's Encrypt certificate on port 80,
+    installs a renewal deploy hook (`/etc/letsencrypt/renewal-hooks/deploy/wings-certs.sh`) copying into
+    `/etc/ssl/certs/wings/`, enables the Certbot renewal timer, and enables Wings' built-in SSL on port 8080
+    via `CALAGOPUS_API_SSL_*` overrides.
+  - `caddy`: checks DNS, binds Wings' port 8080 to `127.0.0.1`, sets `CALAGOPUS_API_TRUSTED_PROXIES` to the
+    Docker network gateway, and configures Caddy to serve Wings over HTTPS on port 443.
+  - `custom`: validates an existing PEM certificate and unencrypted private key match, copies them into
+    `/etc/ssl/certs/wings/` (`644`/`600`), and enables Wings' built-in SSL on port 8080.
+  - `selfsigned`: generates a 365-day ECDSA P-256 certificate in `/etc/ssl/certs/wings/` for the domain or
+    server IP and enables Wings' built-in SSL on port 8080.
+- Scoped Caddyfile management so Panel and Wings sites managed by the installer coexist cleanly and uninstall
+  removes only the matching site (plus the Wings renewal hook and `/etc/ssl/certs/wings/` files when deleting
+  data).
+- Firewall port rules for Wings now open port `80` with `letsencrypt` and `80`/`443` (instead of `8080`) with
+  `caddy`.
+
 ## 0.1.2 (2026-11-30)
 
 - Panel-only and All-in-One installs ask for the panel image: **standard** (default) or **heavy**, the image

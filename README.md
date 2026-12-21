@@ -87,12 +87,30 @@ SSH-tunnel steps from the docs. The panel is never left publicly reachable witho
 
 ### Wings node
 
-Installs Wings to `/opt/calagopus-wings` (config in `config/`, game data in `/var/lib/calagopus-wings`). By
-default Wings starts without a configuration and waits for pairing: the installer prints the pairing code
-from its log, and you add the node with **Admin → Nodes → Create → Pair a Waiting Node** using
-`http://<node-ip>:8080`. Alternatively, paste the Panel URL and enrollment code from the node's
-**Configuration → Generate Enrollment Command**: Wings then enrolls on its first start, and the installer
-removes the used code from `compose.yml` afterwards.
+Installs Wings to `/opt/calagopus-wings` (config in `config/`, game data in `/var/lib/calagopus-wings`).
+
+It asks how Wings should serve HTTPS (`CALA_WINGS_CERT` / `--wings-cert`):
+
+- **None** (default): plain HTTP on port `8080` (for Wings Proxy Mode, LAN, or setting up SSL later).
+- **Let's Encrypt (Certbot)** (`letsencrypt`): checks DNS, installs `certbot`, requests a certificate on port `80`
+  (`--standalone`), installs a renewal deploy hook (`/etc/letsencrypt/renewal-hooks/deploy/wings-certs.sh`) that
+  atomically copies `fullchain.pem` and `privkey.pem` into `/etc/ssl/certs/wings/`, enables the certbot renewal
+  timer, and enables Wings' built-in SSL on port `8080` via `CALAGOPUS_API_SSL_*`.
+- **Caddy reverse proxy** (`caddy`): checks DNS, binds Wings' port `8080` to `127.0.0.1`, sets
+  `CALAGOPUS_API_TRUSTED_PROXIES` to the Docker network gateway, and installs/configures Caddy to serve Wings
+  over HTTPS on port `443` with automatic certificates.
+- **Existing certificate** (`custom`): validates the PEM certificate and unencrypted private key match, copies
+  them into `/etc/ssl/certs/wings/` (`644` / `600`), and enables Wings' built-in SSL on port `8080`.
+- **Self-signed certificate** (`selfsigned`): generates a 365-day ECDSA P-256 certificate in
+  `/etc/ssl/certs/wings/` for the chosen domain or server IP and enables Wings' built-in SSL on port `8080`
+  (untrusted by browsers and the panel by default).
+
+By default Wings starts without a configuration and waits for pairing: the installer prints the pairing code from
+its log, and you add the node with **Admin → Nodes → Create → Pair a Waiting Node**. With built-in SSL modes,
+Wings' setup server listens on plain HTTP until paired and then switches to HTTPS on port `8080`; with Caddy,
+pairing and normal traffic both use `https://<node-domain>`. Alternatively, paste the Panel URL and enrollment
+code from the node's **Configuration → Generate Enrollment Command**: Wings then enrolls on its first start, and
+the installer removes the used code from `compose.yml` afterwards.
 
 ## Caloptreyx themes and extensions
 
@@ -141,8 +159,9 @@ the docs' example VPS has 2 vCPUs, 4 GB RAM and 40 GB disk.
 
 Optional. On Debian/Ubuntu it uses `ufw`, on the RHEL family `firewalld`, and opens: the SSH port(s) it
 detects (or `CALA_SSH_PORT`), 80/443 with a domain or 8000 without, 2022 for SFTP (All-in-One and Wings), 8080
-for Wings nodes, and the game ports you enter (TCP and UDP). Note that **Docker's published ports bypass the
-host firewall**, as the docs say: your provider's firewall is what really protects them.
+for Wings nodes (plus 80 with Let's Encrypt, or 80/443 instead of 8080 with Caddy), and the game ports you enter
+(TCP and UDP). Note that **Docker's published ports bypass the host firewall**, as the docs say: your provider's
+firewall is what really protects them.
 
 ## Non-interactive use
 
@@ -172,6 +191,10 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
 | `CALA_LOW_MEMORY_OK` | `yes` = build extensions with less than 4 GB |
 | `CALA_EXTENSION_TIMEOUT` | Seconds to wait for the extension build (3600) |
 | `CALA_WINGS_PANEL_URL`, `CALA_WINGS_ENROLL_CODE` | Enroll a Wings node instead of pairing |
+| `CALA_WINGS_CERT` | Wings HTTPS certificate mode: `none` (default), `letsencrypt`, `caddy`, `custom`, or `selfsigned` |
+| `CALA_WINGS_DOMAIN` | Domain for Wings HTTPS (required for `letsencrypt`/`caddy`, optional for `selfsigned`) |
+| `CALA_WINGS_CERT_EMAIL` | Optional email for Let's Encrypt (`letsencrypt` mode) |
+| `CALA_WINGS_CERT_FILE`, `CALA_WINGS_KEY_FILE` | Paths to existing PEM certificate and private key (`custom` mode; implies `CALA_WINGS_CERT=custom`) |
 | `CALA_UPDATE_BACKUP` | `yes` (default) / `no`: database dump before an update |
 | `CALA_UNINSTALL_CONFIRM` | `yes` is required to uninstall without prompts |
 | `CALA_REMOVE_DATA`, `CALA_REMOVE_DATA_CONFIRM` | `yes` and `DELETE` to delete all data |
@@ -198,10 +221,12 @@ curl -sSL https://install.caloptreyx.com | sudo CALA_ADMIN_EMAIL=me@example.com 
 
 ## Uninstall
 
-Choose **Uninstall** in the menu (or `install.sh uninstall`). It removes the containers and, with the
-installer's Caddy site, takes that site out of the Caddyfile. Data is kept unless you also answer yes to
-deleting it **and** type `DELETE`; then the install directory, the database, Wings' configuration and every
-game server's files (`/var/lib/calagopus-wings`) are deleted. Docker, the Caddy package and firewall rules stay.
+Choose **Uninstall** in the menu (or `install.sh uninstall`). It removes the containers and, with an installer
+Caddy site or Let's Encrypt Wings renewal hook, removes those managed entries. Data is kept unless you also
+answer yes to deleting it **and** type `DELETE`; then the install directory, the database, Wings' configuration,
+copied/generated Wings certificates in `/etc/ssl/certs/wings/`, and every game server's files
+(`/var/lib/calagopus-wings`) are deleted. Docker, the Caddy/Certbot packages, Let's Encrypt accounts and
+firewall rules stay.
 
 ## Development
 

@@ -48,8 +48,12 @@ file="$work/wings.yml"
 curl -fsSL --retry 3 "$CALA_WINGS_COMPOSE_URL" -o "$file"
 check cala_compose_set_timezone "$file" UTC
 check cala_wings_compose_set_enroll "$file" https://panel.example.com code123
-if ! grep -q '8080:8080' "$file" || ! grep -q '2022:2022' "$file" || ! grep -q './config/:/etc/calagopus-wings/' "$file"; then
-  echo "  FAIL wings compose no longer publishes 8080/2022 or mounts ./config"
+check cala_wings_compose_set_ssl "$file" /etc/ssl/certs/wings/fullchain.pem /etc/ssl/certs/wings/privkey.pem
+check cala_wings_compose_set_trusted_proxies "$file" 172.20.0.1
+check cala_wings_compose_bind_loopback "$file"
+if ! grep -q '127.0.0.1:8080:8080' "$file" || ! grep -q '2022:2022' "$file" ||
+  ! grep -q './config/:/etc/calagopus-wings/' "$file" || ! grep -q '/etc/ssl/certs/wings/:/etc/ssl/certs/wings/:ro' "$file"; then
+  echo "  FAIL wings compose no longer publishes 8080/2022 or mounts ./config and /etc/ssl/certs/wings"
   failed=1
 fi
 
