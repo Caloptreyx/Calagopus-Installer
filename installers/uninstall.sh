@@ -12,16 +12,22 @@ cala_data_paths() {
 }
 
 cala_uninstall_one() {
-  local kind="$1" dir="$2" remove_data="$3" domain
+  local kind="$1" dir="$2" remove_data="$3" domain wings_cert
   cala_step "Uninstalling $kind in $dir"
   domain="$(cala_state_value "$dir" DOMAIN)"
+  wings_cert="$(cala_state_value "$dir" WINGS_CERT)"
   if [[ "$remove_data" == yes ]]; then
     cala_run "Stopping and removing the containers and their images" cala_compose "$dir" down --remove-orphans --rmi all
   else
     cala_run "Stopping and removing the containers" cala_compose "$dir" down --remove-orphans
   fi
-  if [[ -n "$domain" ]]; then
-    cala_remove_caddy_site
+  if [[ "$kind" == wings ]]; then
+    case "$wings_cert" in
+      caddy) cala_remove_caddy_site wings ;;
+      letsencrypt) cala_wings_remove_certbot_hook ;;
+    esac
+  elif [[ -n "$domain" ]]; then
+    cala_remove_caddy_site panel
   fi
   if [[ "$remove_data" == yes ]]; then
     local path
@@ -30,6 +36,16 @@ cala_uninstall_one() {
       rm -rf --one-file-system "$path"
       cala_ok "Deleted $path"
     done < <(cala_data_paths "$kind" "$dir")
+    if [[ "$kind" == wings ]]; then
+      case "$wings_cert" in
+        letsencrypt | custom | selfsigned)
+          if [[ -e "$CALA_WINGS_CERT_DIR/fullchain.pem" || -e "$CALA_WINGS_CERT_DIR/privkey.pem" ]]; then
+            rm -f "$CALA_WINGS_CERT_DIR/fullchain.pem" "$CALA_WINGS_CERT_DIR/privkey.pem"
+            cala_ok "Deleted Wings certificates in $CALA_WINGS_CERT_DIR"
+          fi
+          ;;
+      esac
+    fi
     cala_unregister "$dir"
   else
     cala_ok "Containers removed. Data kept in $dir$([[ "$kind" != panel ]] && printf ' and /var/lib/calagopus-wings')"
@@ -55,7 +71,15 @@ cala_uninstall() {
   if [[ "$CALA_REMOVE_DATA" == yes ]]; then
     cala_warn "These paths will be deleted permanently:"
     for target in "${CALA_TARGETS[@]}"; do
-      cala_data_paths "${target%% *}" "${target#* }" | sed 's/^/      /' >&2
+      local kind="${target%% *}" dir="${target#* }"
+      cala_data_paths "$kind" "$dir" | sed 's/^/      /' >&2
+      if [[ "$kind" == wings ]]; then
+        case "$(cala_state_value "$dir" WINGS_CERT)" in
+          letsencrypt | custom | selfsigned)
+            printf '      %s/{fullchain,privkey}.pem\n' "$CALA_WINGS_CERT_DIR" >&2
+            ;;
+        esac
+      fi
     done
     cala_ask CALA_REMOVE_DATA_CONFIRM "Type DELETE to confirm" "" cala_is_delete "the word DELETE"
   fi
@@ -68,7 +92,7 @@ cala_uninstall() {
     cala_uninstall_one "${target%% *}" "${target#* }" "$CALA_REMOVE_DATA"
   done
   cala_step "Done"
-  cala_info "Docker, Caddy's package and firewall rules were left in place."
+  cala_info "Docker, Caddy's and Certbot's packages, Let's Encrypt accounts and firewall rules were left in place."
 }
 
 cala_is_delete() {

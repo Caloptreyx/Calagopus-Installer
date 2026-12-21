@@ -125,12 +125,16 @@ cala_valid_port_list_spaces() {
   cala_valid_port_list "${1// /,}"
 }
 
-# Prints the TCP ports the firewall opens for a mode: cala_firewall_tcp_ports MODE DOMAIN SSH_PORTS
+# Prints the TCP ports the firewall opens for a mode: cala_firewall_tcp_ports MODE DOMAIN SSH_PORTS [WINGS_CERT]
 cala_firewall_tcp_ports() {
-  local mode="$1" domain="$2" ssh="$3" ports
+  local mode="$1" domain="$2" ssh="$3" wings_cert="${4:-none}" ports
   ports="${ssh//,/ }"
   if [[ "$mode" == wings ]]; then
-    ports+=" 8080 2022"
+    case "$wings_cert" in
+      letsencrypt) ports+=" 80 8080 2022" ;;
+      caddy) ports+=" 80 443 2022" ;;
+      *) ports+=" 8080 2022" ;;
+    esac
   else
     if [[ -n "$domain" ]]; then
       ports+=" 80 443"

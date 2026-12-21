@@ -142,35 +142,63 @@ $domain {
 EOF
 }
 
+# The Caddy site from https://calagopus.com/docs/wings/next-steps/reverse-proxy
+cala_caddy_wings_site() {
+  local domain="$1"
+  cat <<EOF
+$CALA_CADDY_MARKER: Calagopus Wings ($domain)
+$domain {
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy        "same-origin"
+    }
+
+    reverse_proxy 127.0.0.1:8080
+}
+EOF
+}
+
 # True when the Caddyfile is missing, empty or still the package's default welcome page.
 cala_caddyfile_is_default() {
   [[ ! -s "$1" ]] || grep -q 'root \* /usr/share/caddy' "$1"
 }
 
 # Prints the Caddyfile without the sites this installer added (marker line up to its closing brace).
+# With a second argument (e.g. "Calagopus panel" or "Calagopus Wings"), removes only matching managed sites.
 cala_caddyfile_without_ours() {
-  awk -v marker="$CALA_CADDY_MARKER" '
+  local file="$1" scope="${2:-}" prefix="$CALA_CADDY_MARKER"
+  [[ -n "$scope" ]] && prefix="$CALA_CADDY_MARKER: $scope"
+  awk -v marker="$prefix" '
     index($0, marker) == 1 { skip = 1; next }
     skip && $0 == "}" { skip = 0; next }
     !skip { print }
-  ' "$1"
+  ' "$file"
 }
 
+# cala_configure_caddy DOMAIN [panel|wings]
 cala_configure_caddy() {
-  local domain="$1" backup
+  local domain="$1" target="${2:-panel}" scope label site backup
+  if [[ "$target" == wings ]]; then
+    scope="Calagopus Wings"
+    label="Wings"
+    site="$(cala_caddy_wings_site "$domain")"
+  else
+    scope="Calagopus panel"
+    label="the panel's"
+    site="$(cala_caddy_site "$domain")"
+  fi
   mkdir -p "$(dirname "$CALA_CADDYFILE")"
   if [[ -f "$CALA_CADDYFILE" ]]; then
     backup="$CALA_CADDYFILE.calagopus-backup.$(date +%Y%m%d%H%M%S)"
     cp -a "$CALA_CADDYFILE" "$backup"
   fi
   if cala_caddyfile_is_default "$CALA_CADDYFILE"; then
-    cala_caddy_site "$domain" >"$CALA_CADDYFILE"
+    printf '%s\n' "$site" >"$CALA_CADDYFILE"
   else
-    cala_warn "$CALA_CADDYFILE already has other sites; adding the panel's site to it (backup: $backup)"
+    cala_warn "$CALA_CADDYFILE already has other sites; adding $label site to it (backup: $backup)"
     {
-      cala_caddyfile_without_ours "$backup"
-      printf '\n'
-      cala_caddy_site "$domain"
+      cala_caddyfile_without_ours "$backup" "$scope"
+      printf '\n%s\n' "$site"
     } >"$CALA_CADDYFILE"
   fi
   cala_run "Validating the Caddyfile" caddy validate --config "$CALA_CADDYFILE" --adapter caddyfile
@@ -178,18 +206,189 @@ cala_configure_caddy() {
   cala_run "Reloading Caddy" systemctl reload caddy
 }
 
-# Removes the panel's site from the Caddyfile; stops Caddy when nothing else is left in it.
+# Removes this installer's site from the Caddyfile; stops Caddy when nothing else is left in it.
+# cala_remove_caddy_site [panel|wings]
 cala_remove_caddy_site() {
-  [[ -f "$CALA_CADDYFILE" ]] && grep -q "^$CALA_CADDY_MARKER" "$CALA_CADDYFILE" || return 0
+  local target="${1:-}" scope="" label="Calagopus" prefix="$CALA_CADDY_MARKER"
+  case "$target" in
+    panel)
+      scope="Calagopus panel"
+      label="the panel's"
+      ;;
+    wings)
+      scope="Calagopus Wings"
+      label="Wings'"
+      ;;
+  esac
+  [[ -n "$scope" ]] && prefix="$CALA_CADDY_MARKER: $scope"
+  [[ -f "$CALA_CADDYFILE" ]] && grep -q "^$prefix" "$CALA_CADDYFILE" || return 0
   cp -a "$CALA_CADDYFILE" "$CALA_CADDYFILE.calagopus-backup.$(date +%Y%m%d%H%M%S)"
-  cala_caddyfile_without_ours "$CALA_CADDYFILE" >"$CALA_TMP/Caddyfile"
+  cala_caddyfile_without_ours "$CALA_CADDYFILE" "$scope" >"$CALA_TMP/Caddyfile"
   cat "$CALA_TMP/Caddyfile" >"$CALA_CADDYFILE"
   if grep -qvE '^\s*(#.*)?$' "$CALA_CADDYFILE"; then
     cala_run "Reloading Caddy" systemctl reload caddy
   else
     cala_run "Stopping Caddy (no sites left)" systemctl disable --now caddy
   fi
-  cala_ok "Removed the panel's site from $CALA_CADDYFILE"
+  cala_ok "Removed $label site from $CALA_CADDYFILE"
+}
+
+# --- Certbot and Wings TLS certificates ----------------------------------------------------------
+
+CALA_WINGS_CERT_DIR=/etc/ssl/certs/wings
+CALA_WINGS_CERTBOT_HOOK=/etc/letsencrypt/renewal-hooks/deploy/wings-certs.sh
+CALA_WINGS_HOOK_MARKER="# Managed by Calagopus-Installer"
+
+cala_install_certbot() {
+  if command -v certbot >/dev/null 2>&1; then
+    cala_ok "Certbot is already installed"
+    return 0
+  fi
+  case "$OS_FAMILY" in
+    debian)
+      cala_pkg_install certbot
+      ;;
+    rhel)
+      if ! rpm -q epel-release >/dev/null 2>&1; then
+        cala_pkg_install epel-release
+      fi
+      cala_pkg_install certbot
+      ;;
+    *) cala_die "install certbot yourself (https://certbot.eff.org/instructions) and run the installer again" ;;
+  esac
+}
+
+cala_certbot_issue() {
+  local domain="$1" email="${2:-}" args=()
+  args=(certonly --standalone --non-interactive --agree-tos --keep-until-expiring -d "$domain")
+  if [[ -n "$email" ]]; then
+    args+=(--email "$email")
+  else
+    args+=(--register-unsafely-without-email)
+  fi
+  cala_run "Obtaining a Let's Encrypt certificate for $domain" certbot "${args[@]}"
+  [[ -r "/etc/letsencrypt/live/$domain/fullchain.pem" && -r "/etc/letsencrypt/live/$domain/privkey.pem" ]] ||
+    cala_fail "certbot finished, but /etc/letsencrypt/live/$domain/fullchain.pem or privkey.pem is missing"
+}
+
+# Prints the certbot deploy hook from https://calagopus.com/docs/wings/next-steps/ssl (atomic copy).
+# cala_wings_certbot_hook_script DOMAIN [SRC_BASE] [DEST_DIR]
+cala_wings_certbot_hook_script() {
+  local domain="$1" src_base="${2:-/etc/letsencrypt/live}" dest="${3:-$CALA_WINGS_CERT_DIR}"
+  cat <<EOF
+#!/usr/bin/env bash
+$CALA_WINGS_HOOK_MARKER: copy Wings TLS certificate for $domain
+set -euo pipefail
+
+src="$src_base/$domain"
+dest="$dest"
+[[ -r "\$src/fullchain.pem" && -r "\$src/privkey.pem" ]] || exit 0
+
+mkdir -p "\$dest"
+tmp_cert="\$(mktemp "\$dest/.fullchain.XXXXXX")"
+tmp_key="\$(mktemp "\$dest/.privkey.XXXXXX")"
+trap 'rm -f "\$tmp_cert" "\$tmp_key"' EXIT
+
+cat "\$src/fullchain.pem" >"\$tmp_cert"
+chmod 644 "\$tmp_cert"
+chmod 600 "\$tmp_key"
+cat "\$src/privkey.pem" >"\$tmp_key"
+chmod 600 "\$tmp_key"
+
+mv -f "\$tmp_cert" "\$dest/fullchain.pem"
+mv -f "\$tmp_key" "\$dest/privkey.pem"
+EOF
+}
+
+cala_enable_certbot_timer() {
+  command -v systemctl >/dev/null 2>&1 || return 0
+  local unit
+  for unit in certbot.timer certbot-renew.timer; do
+    if systemctl list-unit-files "$unit" 2>/dev/null | grep -q "^$unit"; then
+      cala_run "Enabling $unit for automatic certificate renewal" systemctl enable --now "$unit"
+      return 0
+    fi
+  done
+  cala_warn "no certbot systemd timer found; verify automatic renewal with: certbot renew --dry-run"
+}
+
+cala_wings_install_certbot_hook() {
+  local domain="$1"
+  mkdir -p "$(dirname "$CALA_WINGS_CERTBOT_HOOK")"
+  cala_wings_certbot_hook_script "$domain" >"$CALA_WINGS_CERTBOT_HOOK"
+  chmod 755 "$CALA_WINGS_CERTBOT_HOOK"
+  cala_run "Copying the certificate into $CALA_WINGS_CERT_DIR" "$CALA_WINGS_CERTBOT_HOOK"
+  [[ -s "$CALA_WINGS_CERT_DIR/fullchain.pem" && -s "$CALA_WINGS_CERT_DIR/privkey.pem" ]] ||
+    cala_fail "deploy hook did not populate $CALA_WINGS_CERT_DIR"
+  cala_enable_certbot_timer
+  cala_ok "Certificate installed in $CALA_WINGS_CERT_DIR (renewal hook: $CALA_WINGS_CERTBOT_HOOK)"
+}
+
+cala_wings_remove_certbot_hook() {
+  [[ -f "$CALA_WINGS_CERTBOT_HOOK" ]] && grep -q "^$CALA_WINGS_HOOK_MARKER" "$CALA_WINGS_CERTBOT_HOOK" || return 0
+  rm -f "$CALA_WINGS_CERTBOT_HOOK"
+  cala_ok "Removed renewal hook $CALA_WINGS_CERTBOT_HOOK"
+}
+
+# Copies an existing PEM certificate and private key into DEST_DIR (default /etc/ssl/certs/wings) safely.
+cala_wings_install_cert_files() {
+  local src_cert="$1" src_key="$2" dest="${3:-$CALA_WINGS_CERT_DIR}" tmp_cert="" tmp_key=""
+  mkdir -p "$dest"
+  if [[ ! "$src_cert" -ef "$dest/fullchain.pem" ]]; then
+    tmp_cert="$(mktemp "$dest/.fullchain.XXXXXX")"
+    cat "$src_cert" >"$tmp_cert"
+    chmod 644 "$tmp_cert"
+    mv -f "$tmp_cert" "$dest/fullchain.pem"
+  else
+    chmod 644 "$dest/fullchain.pem"
+  fi
+  if [[ ! "$src_key" -ef "$dest/privkey.pem" ]]; then
+    tmp_key="$(mktemp "$dest/.privkey.XXXXXX")"
+    chmod 600 "$tmp_key"
+    cat "$src_key" >"$tmp_key"
+    chmod 600 "$tmp_key"
+    mv -f "$tmp_key" "$dest/privkey.pem"
+  else
+    chmod 600 "$dest/privkey.pem"
+  fi
+}
+
+# Generates a self-signed ECDSA P-256 certificate and key in DEST_DIR (default /etc/ssl/certs/wings).
+# cala_wings_generate_selfsigned_cert [DOMAIN] [IP] [DEST_DIR]
+cala_wings_generate_selfsigned_cert() {
+  local domain="${1:-}" ip="${2:-}" dest="${3:-$CALA_WINGS_CERT_DIR}" cn san="" tmp_cert tmp_key
+  mkdir -p "$dest"
+  if [[ -n "$domain" ]]; then
+    cn="$domain"
+    san="DNS:$domain"
+    cala_valid_ipv4 "$ip" && san+=",IP:$ip"
+  elif cala_valid_ipv4 "$ip"; then
+    cn="$ip"
+    san="IP:$ip"
+  else
+    cn="localhost"
+    san="DNS:localhost,IP:127.0.0.1"
+  fi
+  tmp_cert="$(mktemp "$dest/.fullchain.XXXXXX")"
+  tmp_key="$(mktemp "$dest/.privkey.XXXXXX")"
+  chmod 600 "$tmp_key"
+  if ! (
+    umask 077
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -sha256 -nodes -days 365 \
+      -subj "/CN=$cn" \
+      -addext "subjectAltName=$san" \
+      -addext "basicConstraints=critical,CA:FALSE" \
+      -addext "keyUsage=critical,digitalSignature" \
+      -addext "extendedKeyUsage=serverAuth" \
+      -keyout "$tmp_key" -out "$tmp_cert"
+  ) 2>>"${CALA_LOG_FILE:-/dev/null}"; then
+    rm -f "$tmp_cert" "$tmp_key"
+    return 1
+  fi
+  chmod 644 "$tmp_cert"
+  chmod 600 "$tmp_key"
+  mv -f "$tmp_cert" "$dest/fullchain.pem"
+  mv -f "$tmp_key" "$dest/privkey.pem"
 }
 
 # --- firewall ------------------------------------------------------------------------------------

@@ -13,6 +13,7 @@ CALA_SETTINGS=(
   FIREWALL SSH_PORT GAME_PORTS
   HEAVY EXTENSIONS THEME LOW_MEMORY_OK EXTENSION_TIMEOUT
   WINGS_PANEL_URL WINGS_ENROLL_CODE
+  WINGS_CERT WINGS_DOMAIN WINGS_CERT_EMAIL WINGS_CERT_FILE WINGS_KEY_FILE
   UPDATE_BACKUP
   UNINSTALL_CONFIRM REMOVE_DATA REMOVE_DATA_CONFIRM
   SKIP_OS_CHECK SKIP_REQUIREMENTS PANEL_TIMEOUT INSTALLER_REF
@@ -232,6 +233,11 @@ Settings (environment variable, or the option without the CALA_ prefix):
   CALA_EXTENSION_TIMEOUT  seconds to wait for the extension build (default 3600)
   CALA_WINGS_PANEL_URL, CALA_WINGS_ENROLL_CODE
                           enroll a new Wings node automatically (else it waits for pairing)
+  CALA_WINGS_CERT         none (default) | letsencrypt | caddy | custom | selfsigned: Wings HTTPS certificate
+  CALA_WINGS_DOMAIN       domain for Wings HTTPS (required for letsencrypt/caddy, optional for selfsigned)
+  CALA_WINGS_CERT_EMAIL   optional email for Let's Encrypt (used with letsencrypt)
+  CALA_WINGS_CERT_FILE, CALA_WINGS_KEY_FILE
+                          paths to an existing PEM certificate and private key (used with custom)
   CALA_UPDATE_BACKUP      yes (default) | no: dump the database before an update
   CALA_UNINSTALL_CONFIRM  yes = really uninstall (required with --non-interactive)
   CALA_REMOVE_DATA        yes = also delete data; needs CALA_REMOVE_DATA_CONFIRM=DELETE

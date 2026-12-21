@@ -20,6 +20,8 @@ source "$CALA_ROOT/lib/system.sh"
 source "$CALA_ROOT/lib/compose.sh"
 # shellcheck source=../installers/panel.sh
 source "$CALA_ROOT/installers/panel.sh"
+# shellcheck source=../installers/wings.sh
+source "$CALA_ROOT/installers/wings.sh"
 # shellcheck source=../installers/extensions.sh
 source "$CALA_ROOT/installers/extensions.sh"
 # shellcheck source=../installers/uninstall.sh

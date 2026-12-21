@@ -93,6 +93,55 @@ cala_wings_compose_remove_enroll() {
   sed -i -E '/^[[:space:]]*WINGS_ENROLL_(PANEL_URL|CODE):/d' "$1"
 }
 
+# Sets KEY: 'VALUE' in map-form under the wings service environment (updates in place, or inserts after WINGS_USERNAME).
+cala_wings_compose_set_env() {
+  local file="$1" key="$2" value="$3" quoted
+  quoted="'${value//\'/\'\'}'"
+  if grep -qE "^[[:space:]]*$key:" "$file"; then
+    CALA_AWK_KEY="$key" CALA_AWK_VAL="$quoted" awk '
+      BEGIN { key = ENVIRON["CALA_AWK_KEY"]; val = ENVIRON["CALA_AWK_VAL"] }
+      $0 ~ "^[[:space:]]*" key ":" && !done {
+        match($0, /^[[:space:]]*/)
+        print substr($0, 1, RLENGTH) key ": " val
+        done = 1
+        next
+      }
+      { print }
+    ' "$file" >"$file.tmp"
+  else
+    CALA_AWK_KEY="$key" CALA_AWK_VAL="$quoted" awk '
+      BEGIN { key = ENVIRON["CALA_AWK_KEY"]; val = ENVIRON["CALA_AWK_VAL"] }
+      { print }
+      /^[[:space:]]*WINGS_USERNAME:/ && !done {
+        match($0, /^[[:space:]]*/)
+        print substr($0, 1, RLENGTH) key ": " val
+        done = 1
+      }
+    ' "$file" >"$file.tmp"
+  fi
+  cat "$file.tmp" >"$file"
+  rm -f "$file.tmp"
+  grep -qE "^[[:space:]]*$key:[[:space:]]*'" "$file"
+}
+
+cala_wings_compose_set_ssl() {
+  local file="$1" cert="$2" key="$3"
+  cala_wings_compose_set_env "$file" CALAGOPUS_API_SSL_KEY "$key" &&
+    cala_wings_compose_set_env "$file" CALAGOPUS_API_SSL_CERT "$cert" &&
+    cala_wings_compose_set_env "$file" CALAGOPUS_API_SSL_ENABLED true
+}
+
+cala_wings_compose_set_trusted_proxies() {
+  local file="$1" gateway="$2"
+  cala_wings_compose_set_env "$file" CALAGOPUS_API_TRUSTED_PROXIES "[\"$gateway\"]"
+}
+
+cala_wings_compose_bind_loopback() {
+  local file="$1"
+  sed -i -E 's/^([[:space:]]*-[[:space:]]*)"?8080:8080"?([[:space:]]|$)/\1127.0.0.1:8080:8080\2/' "$file"
+  grep -qE '^[[:space:]]*-[[:space:]]*127\.0\.0\.1:8080:8080([[:space:]]|$)' "$file"
+}
+
 # Prints the panel image of a compose file (calagopus/panel:aio, ghcr.io/calagopus/panel:heavy, ...).
 cala_compose_panel_image() {
   awk '$1 == "image:" && $2 ~ /calagopus\/panel:/ { print $2; exit }' "$1"
@@ -127,6 +176,33 @@ cala_wait_http() {
     waited=$((waited + 3))
     if ((waited % 60 == 0)); then
       cala_info "still waiting for $url (${waited}s)"
+    fi
+  done
+  return 1
+}
+
+# Waits until Wings answers on HOST:PORT. Mode: http (plain HTTP), https (TLS with -k), or either.
+cala_wait_wings_http() {
+  local host_port="$1" timeout="$2" mode="${3:-http}" waited=0 code
+  if [[ "$mode" == http ]]; then
+    cala_wait_http "http://$host_port" "$timeout"
+    return
+  fi
+  while ((waited < timeout)); do
+    code="$(curl -ks -o /dev/null -w '%{http_code}' --max-time 5 "https://$host_port" 2>/dev/null || true)"
+    if [[ -n "$code" && "$code" != 000 ]]; then
+      return 0
+    fi
+    if [[ "$mode" == either ]]; then
+      code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 "http://$host_port" 2>/dev/null || true)"
+      if [[ -n "$code" && "$code" != 000 ]]; then
+        return 0
+      fi
+    fi
+    sleep 3
+    waited=$((waited + 3))
+    if ((waited % 60 == 0)); then
+      cala_info "still waiting for $host_port (${waited}s)"
     fi
   done
   return 1
